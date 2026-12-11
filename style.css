@@ -144,3 +144,7 @@ input[type=range] { accent-color: var(--paper); }
 /* ---------- 2026-12-11 : sombre, calme, élégant ---------- */
 :root{--acc:#b9a6e0;--panel:rgba(14,12,24,.9);--panel2:rgba(22,19,36,.95);--frame:1px solid rgba(236,228,210,.28);--line:rgba(236,228,210,.16)}
 button{border-radius:999px}
+
+/* ---------- 2026-12-11 : affichage en jeu allégé ---------- */
+#h-powers{transform:scale(.78);transform-origin:right bottom;opacity:.85}
+#h-powers{opacity:.75}
