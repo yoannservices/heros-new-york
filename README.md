@@ -1,4 +1,4 @@
-# Nuit Haute
+# Super-héros – Nuit Haute
 
 Jeu de super-héros en bac à sable dans une grande ville inspirée de New York (inventée, sans la vraie carte). Neuf héros jouables, que l'on change à tout moment avec la roue (Tab). Des événements arrivent dans la ville : braquages, poursuites, attaques de robots, incendies. Cycle jour/nuit avec les néons, les fenêtres allumées et les couronnes des tours la nuit.
 
@@ -10,7 +10,7 @@ En ligne : https://yoannservices.github.io/heros-new-york/
 
 ## Lancer
 
-Serveur commun du site (port 5180) : entrée `site` de `web/.claude/launch.json`, ou le raccourci du Bureau `Serveur jeux.lnk`, puis http://localhost:5180/loisirs/heros-new-york/
+Serveur commun du site (port 5180) : entrée `site` de `web/.claude/launch.json`, ou le raccourci du Bureau `Serveur jeux.lnk`, puis http://localhost:5180/loisirs/super-heros-nuit-haute/
 
 ## Héros
 

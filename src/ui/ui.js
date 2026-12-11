@@ -25,7 +25,7 @@ export class UI {
   title(cont) {
     this.show('title', `<div class="ttl">
       <p class="kicker">Une ville. ${NUM[HEROES.length] || HEROES.length} héros. Toute la nuit.</p>
-      <h1>Nuit<br>Haute</h1>
+      <h1><small class="genre" style="display:block;font-size:max(14px,.32em);letter-spacing:.04em;line-height:1.6">Super-héros</small>Nuit<br>Haute</h1>
       <p class="lede">Balance-toi entre les tours, vole au-dessus des toits, traverse la ville à la vitesse de l'éclair. Braquages, poursuites, robots et incendies : la ville a besoin de toi.</p>
       <div class="row"><button class="go" data-a="${cont ? 'continue' : 'new'}">Jouer</button>${cont ? '<button class="ghost" data-a="new">Nouvelle partie</button>' : ''}
       <button class="ghost" data-a="settings" data-back="title">Réglages</button><button class="ghost" data-a="controls" data-back="title">Commandes</button></div></div>`);

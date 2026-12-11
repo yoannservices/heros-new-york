@@ -140,3 +140,7 @@ input[type=range] { accent-color: var(--paper); }
 .up b { font: 600 14px var(--txt); } .up small { font: 600 13px var(--txt); color: var(--acc); }
 .up.off { opacity: .55; cursor: default; }
 #fade { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; z-index: 30; transition: opacity .4s; }
+
+/* ---------- 2026-12-11 : sombre, calme, élégant ---------- */
+:root{--acc:#b9a6e0;--panel:rgba(14,12,24,.9);--panel2:rgba(22,19,36,.95);--frame:1px solid rgba(236,228,210,.28);--line:rgba(236,228,210,.16)}
+button{border-radius:999px}
