@@ -6,7 +6,7 @@ import '../../../../assets/building-kit.js';
 import { Collide } from './collide.js';
 import { Shafts } from './towers.js';
 import { rng, canvas, glow } from '../core/util.js';
-import { ISLAND, AV, ST, PX, PZ, SIDE, PARK, DOCKS, PLAZA, BRIDGE, FAR, STATUE, blocks, onLand, inRect } from './layout.js';
+import { ISLAND, AV, ST, PX, PZ, SIDE, FOOT, PARK_IN, DOCKS, PLAZA, BRIDGE, FAR, STATUE, LANE_AV, blocks, onLand, inRect } from './layout.js';
 
 const K = BuildingKit(THREE);
 const WATER_Y = -1.2;
@@ -22,7 +22,8 @@ function roadTexture() {
   // marquages d'avenue (le long de v) : double ligne jaune au centre, tirets blancs entre voies
   g.fillStyle = '#d9b23a'; g.fillRect(0, 0, 0.12 * S, H); g.fillRect(W - 0.12 * S, 0, 0.12 * S, H); g.fillRect(0.3 * S, 0, 0.12 * S, H); g.fillRect(W - 0.42 * S, 0, 0.12 * S, H);
   g.fillStyle = '#d8d8d2';
-  for (let y = s + 30; y < H - s - 30; y += 9 * S) { g.fillRect(4.5 * S, y, 0.14 * S, 3 * S); g.fillRect(W - 4.6 * S, y, 0.14 * S, 3 * S); }
+  const lw = (LANE_AV[0] + LANE_AV[1]) / 2; // entre les deux voies de chaque sens
+  for (let y = s + 30; y < H - s - 30; y += 9 * S) { g.fillRect(lw * S, y, 0.14 * S, 3 * S); g.fillRect(W - (lw + 0.1) * S, y, 0.14 * S, 3 * S); }
   // rue (le long de u) : tirets au centre
   for (let x = a + 30; x < W - a - 30; x += 8 * S) { g.fillRect(x, 0, 3 * S, 0.12 * S); g.fillRect(x, H - 0.12 * S, 3 * S, 0.12 * S); }
   // passages piétons : en travers de l'avenue (juste hors de la rue) et en travers de la rue (juste hors de l'avenue)
@@ -140,6 +141,8 @@ export function buildCity(scene) {
   const plaza = (b) => Math.abs(b.cx - PLAZA.x) < 140 && Math.abs(b.cz - PLAZA.z) < 70;
   const GLASS = ['glassA', 'glassB', 'glassC'], BRICK = ['brick', 'brickD', 'brickL'];
 
+  // emprises dérivées de l'îlot (rues élargies le 2026-12-14) : tours (midtown, finance) et immeubles bas (4 par îlot)
+  const B0 = BL[0], { TW, TD, LW, LD } = FOOT, KD = TD / 52;
   for (const b of BL) {
     const { cx, cz, w, d, zone } = b, hw = w / 2, hd = d / 2;
     if (zone === 'park' || zone === 'docks') continue;
@@ -148,7 +151,7 @@ export function buildCity(scene) {
     if (zone === 'finance' || zone === 'midtown') {
       const tall = zone === 'midtown' ? 1 : 0.85, pl = plaza(b);
       for (const sx of [-1, 1]) {
-        const bw = 44, bd = 46, x = cx + sx * (hw - bw / 2 - SIDE), yaw = rand() < 0.5 ? 0 : Math.PI;
+        const bw = TW, bd = TD, x = cx + sx * (hw - bw / 2 - SIDE), yaw = rand() < 0.5 ? 0 : Math.PI;
         const h = pl ? 60 + rand() * 50 : (70 + rand() * rand() * 270) * tall + 30;
         const st = rand() < 0.62 ? GLASS[Math.floor(rand() * 3)] : rand() < 0.5 ? 'ribbon' : 'stone';
         building(x, cz, bw, bd, h, yaw, st, Math.floor(rand() * 4), { cornice: st.startsWith('glass') ? 'glassB' : 'stoneD' });
@@ -158,7 +161,7 @@ export function buildCity(scene) {
       const hr = zone === 'uptown' ? [30, 80] : zone === 'low' ? [16, 36] : [18, 48];
       for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
         if (zone === 'uptown' && r < 0.3 && sz === 1) continue; // cours intérieures
-        const bw = 52, bd = 25, x = cx + sx * (hw - bw / 2 - SIDE), z = cz + sz * (hd - bd / 2 - SIDE / 2), yaw = sz > 0 ? 0 : Math.PI;
+        const bw = LW, bd = LD, x = cx + sx * (hw - bw / 2 - SIDE), z = cz + sz * (hd - bd / 2 - SIDE / 2), yaw = sz > 0 ? 0 : Math.PI;
         const h = hr[0] + rand() * (hr[1] - hr[0]);
         const st = zone === 'uptown' && h > 50 ? (rand() < 0.5 ? 'stone' : 'stoneD') : BRICK[Math.floor(rand() * 3)];
         building(x, z, bw, bd, h, yaw, st, 1 + Math.floor(rand() * 3), { tanks: true });
@@ -167,12 +170,13 @@ export function buildCity(scene) {
   }
   // monuments : tour à gradins (façon Empire), flèche Art déco, banque à colonnes
   const E = LANDMARK.empire, D = LANDMARK.deco, B = LANDMARK.bank;
-  shafts.box('stone', E.cx, 0, E.cz, 95.5, 51.5, POD, 0, 0, 0.9, false); shafts.box('stone', D.cx, 0, D.cz, 83.5, 49.5, POD, 0, 0, 0.9, false);
-  place('podE', { w: 96, d: 52, h: POD, fh: POD, gfh: POD, roof: 'flat', parapet: 0, equip: false, shop: ['+z'], door: '-z', doorType: 'block', win: [1.6, 2.4], bay: 3.4, lit: 0.7 }, podS[1], E.cx, 0, E.cz, 0, false);
-  [[96, 52, 90], [74, 46, 200], [54, 40, 290], [36, 30, 330]].reduce((y, [w, d, top]) => { shafts.box('stone', E.cx, y, E.cz, w, d, top - y, 0, 0, 1.05); shafts.box('stoneD', E.cx, top - 1.2, E.cz, w + 1, d + 1, 1.2, 0, 0, 0.8); col.addC(E.cx, y === POD ? 0 : y, E.cz, w, top - (y === POD ? 0 : y), d); return top; }, POD);
-  place('podD', { w: 84, d: 50, h: POD, fh: POD, gfh: POD, roof: 'flat', parapet: 0, equip: false, shop: ['+z'], door: '-z', doorType: 'block', win: [1.6, 2.4], bay: 3.4, lit: 0.7 }, podS[1], D.cx, 0, D.cz, 0, false);
-  [[84, 50, 70], [60, 44, 190], [44, 36, 240]].reduce((y, [w, d, top]) => { shafts.box('stone', D.cx, y, D.cz, w, d, top - y, 0.25, 0, 1.15); shafts.box('stoneD', D.cx, top - 1.2, D.cz, w + 1, d + 1, 1.2, 0, 0, 0.8); col.addC(D.cx, y === POD ? 0 : y, D.cz, w, top - (y === POD ? 0 : y), d); return top; }, POD);
-  place('bank', { w: 100, d: 50, h: 28, fh: 7, gfh: 9, roof: 'flat', facade: 'punched', door: '+z', doorType: 'block', doorW: 3.2, win: [2.2, 4.2], bay: 6.2, quoins: true, lit: 0.6 }, { wall: '#d9d2c2', style: 'stone', glass: '#1f2a33', litColor: '#ffe6b0' }, B.cx, 0, B.cz, 0);
+  const ed = Math.round(52 * KD), dd0 = Math.round(50 * KD), bkW = B0.w - 4, bkD = TD; // profondeurs ramenées à l'îlot
+  shafts.box('stone', E.cx, 0, E.cz, 95.5, ed - 0.5, POD, 0, 0, 0.9, false); shafts.box('stone', D.cx, 0, D.cz, 83.5, dd0 - 0.5, POD, 0, 0, 0.9, false);
+  place('podE', { w: 96, d: ed, h: POD, fh: POD, gfh: POD, roof: 'flat', parapet: 0, equip: false, shop: ['+z'], door: '-z', doorType: 'block', win: [1.6, 2.4], bay: 3.4, lit: 0.7 }, podS[1], E.cx, 0, E.cz, 0, false);
+  [[96, 52, 90], [74, 46, 200], [54, 40, 290], [36, 30, 330]].map(([w, d, t]) => [w, Math.round(d * KD), t]).reduce((y, [w, d, top]) => { shafts.box('stone', E.cx, y, E.cz, w, d, top - y, 0, 0, 1.05); shafts.box('stoneD', E.cx, top - 1.2, E.cz, w + 1, d + 1, 1.2, 0, 0, 0.8); col.addC(E.cx, y === POD ? 0 : y, E.cz, w, top - (y === POD ? 0 : y), d); return top; }, POD);
+  place('podD', { w: 84, d: dd0, h: POD, fh: POD, gfh: POD, roof: 'flat', parapet: 0, equip: false, shop: ['+z'], door: '-z', doorType: 'block', win: [1.6, 2.4], bay: 3.4, lit: 0.7 }, podS[1], D.cx, 0, D.cz, 0, false);
+  [[84, 50, 70], [60, 44, 190], [44, 36, 240]].map(([w, d, t]) => [w, Math.round(d * KD), t]).reduce((y, [w, d, top]) => { shafts.box('stone', D.cx, y, D.cz, w, d, top - y, 0.25, 0, 1.15); shafts.box('stoneD', D.cx, top - 1.2, D.cz, w + 1, d + 1, 1.2, 0, 0, 0.8); col.addC(D.cx, y === POD ? 0 : y, D.cz, w, top - (y === POD ? 0 : y), d); return top; }, POD);
+  place('bank', { w: bkW, d: bkD, h: 28, fh: 7, gfh: 9, roof: 'flat', facade: 'punched', door: '+z', doorType: 'block', doorW: 3.2, win: [2.2, 4.2], bay: 6.2, quoins: true, lit: 0.6 }, { wall: '#d9d2c2', style: 'stone', glass: '#1f2a33', litColor: '#ffe6b0' }, B.cx, 0, B.cz, 0);
 
   // rez-de-chaussée du kit seulement de près : sa version lointaine (et toute la version Bas) est remplacée par un fût texturé
   // posé dessous (shafts, en retrait de 25 cm), bien moins coûteux vu de haut
@@ -233,8 +237,8 @@ export function buildCity(scene) {
   root.add(crown); col.addC(D.cx, 240, D.cz, 34, 60, 34); col.addC(D.cx, 300, D.cz, 4, 70, 4);
   // colonnes de la banque
   const colM = new THREE.MeshStandardMaterial({ color: 0xe0d9ca, roughness: 0.6 });
-  for (let i = 0; i < 8; i++) { const c = add(new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.3, 16, 14), colM), true); c.position.set(B.cx - 35 + i * 10, 8, B.cz + 27.5); }
-  const fr = add(new THREE.Mesh(new THREE.BoxGeometry(84, 3, 6), colM), true); fr.position.set(B.cx, 17.5, B.cz + 27.5);
+  for (let i = 0; i < 8; i++) { const c = add(new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.3, 16, 14), colM), true); c.position.set(B.cx - 35 + i * 10, 8, B.cz + bkD / 2 + 2.5); }
+  const fr = add(new THREE.Mesh(new THREE.BoxGeometry(84, 3, 6), colM), true); fr.position.set(B.cx, 17.5, B.cz + bkD / 2 + 2.5);
 
   /* ---------- grande place : écrans géants sur les façades qui la bordent ---------- */
   const adMats = [];
@@ -245,8 +249,8 @@ export function buildCity(scene) {
   for (const b of BL) {
     if (!plaza(b)) continue;
     for (const sx of [-1, 1]) for (const fz of [-1, 1]) {
-      const x = b.cx + sx * (b.w / 2 - 22 - SIDE), z = b.cz + fz * (23 + 0.4);
-      const w = 30 + rand() * 10, h = w * 0.5, y = 14 + rand() * 30;
+      const x = b.cx + sx * (b.w / 2 - TW / 2 - SIDE), z = b.cz + fz * (TD / 2 + 0.4);
+      const w = Math.min(TW - 4, 30 + rand() * 10), h = w * 0.5, y = 14 + rand() * 30;
       const s = add(new THREE.Mesh(new THREE.PlaneGeometry(w, h), adMats[ai++ % adMats.length])); s.position.set(x, y, z); s.rotation.y = fz > 0 ? 0 : Math.PI; neon.push(s);
       const fr2 = add(new THREE.Mesh(new THREE.BoxGeometry(w + 1, h + 1, 0.6), darkM)); fr2.position.set(x, y, z - fz * 0.35); fr2.rotation.y = s.rotation.y;
     }
@@ -254,14 +258,14 @@ export function buildCity(scene) {
 
   /* ---------- parc ---------- */
   const grassM = new THREE.MeshStandardMaterial({ map: grassTexture(), roughness: 1 }); grassM.map.repeat.set(60, 90);
-  const pk = add(new THREE.Mesh(quad(PARK.x0 + 6, PARK.z0 + 6, PARK.x1 - 6, PARK.z1 - 6, 0.12, 0, 0, 1, 1), grassM));
+  const PK = PARK_IN, pk = add(new THREE.Mesh(quad(PK.x0, PK.z0, PK.x1, PK.z1, 0.12, 0, 0, 1, 1), grassM));
   pk.geometry.attributes.uv.array.set([0, 0, 1, 0, 1, 1, 0, 1]);
   const lake = { x: 40, z: -560, rx: 110, rz: 70 };
   const lakeM = new THREE.MeshStandardMaterial({ color: 0x1d3a4a, roughness: 0.1, metalness: 0.6 });
   const lk = add(new THREE.Mesh(new THREE.CircleGeometry(1, 48), lakeM)); lk.rotation.x = -Math.PI / 2; lk.scale.set(lake.rx, lake.rz, 1); lk.position.set(lake.x, 0.16, lake.z);
   const pathM = new THREE.MeshStandardMaterial({ color: 0xb3a58c, roughness: 1 });
   const path = (x0, z0, x1, z1, w = 5) => { const L = Math.hypot(x1 - x0, z1 - z0), p = add(new THREE.Mesh(new THREE.PlaneGeometry(w, L), pathM)); p.rotation.set(-Math.PI / 2, 0, -Math.atan2(x1 - x0, z1 - z0)); p.position.set((x0 + x1) / 2, 0.14, (z0 + z1) / 2); };
-  path(PARK.x0 + 10, PARK.z1 - 10, PARK.x1 - 10, PARK.z0 + 10); path(PARK.x1 - 10, PARK.z1 - 10, PARK.x0 + 10, PARK.z0 + 10); path(0, PARK.z1 - 6, 0, PARK.z0 + 6, 7); path(PARK.x0 + 6, -400, PARK.x1 - 6, -400, 6);
+  path(PK.x0 + 6, PK.z1 - 6, PK.x1 - 6, PK.z0 + 6); path(PK.x1 - 6, PK.z1 - 6, PK.x0 + 6, PK.z0 + 6); path(0, PK.z1, 0, PK.z0, 7); path(PK.x0, -400, PK.x1, -400, 6);
   // rochers et arbres (arbres voulus par Yoann dans le parc)
   const rockM = new THREE.MeshStandardMaterial({ color: 0x7c7a74, roughness: 0.95, flatShading: true });
   const rocks = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), rockM, 26); let rc = 0;
@@ -270,7 +274,7 @@ export function buildCity(scene) {
   const trunkM = new THREE.MeshStandardMaterial({ color: 0x4a3626, roughness: 1 }), leafM = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, flatShading: true });
   const trees = [];
   for (let i = 0; i < 900 && trees.length < 420; i++) {
-    const x = PARK.x0 + 14 + rand() * (PARK.x1 - PARK.x0 - 28), z = PARK.z0 + 14 + rand() * (PARK.z1 - PARK.z0 - 28);
+    const x = PK.x0 + 6 + rand() * (PK.x1 - PK.x0 - 12), z = PK.z0 + 6 + rand() * (PK.z1 - PK.z0 - 12);
     if (((x - lake.x) / (lake.rx + 8)) ** 2 + ((z - lake.z) / (lake.rz + 8)) ** 2 < 1) continue;
     if (Math.abs(x) < 7 || Math.abs(z + 400) < 6) continue;
     trees.push([x, z, 0.8 + rand() * 0.8]);
@@ -298,9 +302,9 @@ export function buildCity(scene) {
   for (const b of BL) {
     if (b.zone !== 'docks') continue;
     if (rand() < 0.45) { // entrepôt
-      place(`wh${Math.floor(rand() * 2)}`, { w: 104, d: 50, h: 12, fh: 6, roof: 'gable', rise: 4, door: '+z', openings: [{ face: '+z', type: 'garage', s: -30, w: 8, h: 6 }, { face: '+z', type: 'garage', s: 30, w: 8, h: 6 }], win: [2, 1.2], bay: 8, lit: 0.2 }, { wall: '#6d7277', style: 'metal', roof: 'tin', glass: '#2a3540', litColor: '#ffd9a0' }, b.cx, 0, b.cz, rand() < 0.5 ? 0 : Math.PI);
+      place(`wh${Math.floor(rand() * 2)}`, { w: b.w - 4, d: b.d - 4, h: 12, fh: 6, roof: 'gable', rise: 4, door: '+z', openings: [{ face: '+z', type: 'garage', s: -30, w: 8, h: 6 }, { face: '+z', type: 'garage', s: 30, w: 8, h: 6 }], win: [2, 1.2], bay: 8, lit: 0.2 }, { wall: '#6d7277', style: 'metal', roof: 'tin', glass: '#2a3540', litColor: '#ffd9a0' }, b.cx, 0, b.cz, rand() < 0.5 ? 0 : Math.PI);
     } else for (let i = 0; i < 18; i++) {
-      const x = b.cx - 46 + (i % 6) * 18, z = b.cz - 18 + Math.floor(i / 6) * 14, n = 1 + Math.floor(rand() * 4);
+      const x = b.cx - 42.5 + (i % 6) * 17, z = b.cz - 16 + Math.floor(i / 6) * 13, n = 1 + Math.floor(rand() * 4);
       for (let k = 0; k < n; k++) conts.push([x, 1.3 + k * 2.6, z, cc[Math.floor(rand() * cc.length)]]);
       col.addC(x, 0, z, 12.2, n * 2.6, 2.5, 'cont');
     }
@@ -438,7 +442,7 @@ export function buildCity(scene) {
 
   // hauteur du sol (rue, toit, tablier du pont) sous (x, z) quand on est à la hauteur y ; eau hors des terres
   function floor(x, z, y, r = 0.3) {
-    let g = onLand(x, z) ? (inRect(PARK, x, z) || !onLandStrict(x, z) ? 0.12 : 0.16 * sidewalkAt(x, z)) : WATER_Y;
+    let g = onLand(x, z) ? (inRect(PARK_IN, x, z) || !onLandStrict(x, z) ? 0.12 : 0.16 * sidewalkAt(x, z)) : WATER_Y;
     if (Math.abs(z - BRIDGE.z) < BRIDGE.w / 2) { const by = bridgeY(x); if (by !== null && y > by - 1.2 && by > g) g = by; }
     return Math.max(g, col.ground(x, z, y, r));
   }

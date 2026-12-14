@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { bakeParts } from '../../../../assets/glb.js';
 import { V, clamp, rng, glow } from '../core/util.js';
-import { roads, ISLAND, AV, ST, PX, PZ, onIsland } from './layout.js';
+import { roads, onIsland, inPark, LANE_AV, LANE_ST } from './layout.js';
 
 const CARS = ['car-compact', 'car-coupe', 'car-hatchback', 'car-minivan', 'car-offroad', 'car-pickup', 'car-sedan', 'car-sport', 'car-suv', 'car-wagon', 'veh-taxi', 'veh-taxi', 'veh-police_sedan'];
 const PERSON = 'proportional_low_poly_man__free_download', PERSON_SCALE = 1.75 / 5.75;
@@ -52,11 +52,12 @@ export class Traffic {
     const r = this.rand;
     for (let k = 0; k < 8; k++) {
       const alongZ = r() < 0.55, dir = r() < 0.5 ? 1 : -1;
-      if (alongZ) { const ax = this.av[Math.floor(r() * this.av.length)]; c.line = ax + (dir > 0 ? -4.5 : 4.5) + (r() < 0.5 ? 0 : (dir > 0 ? -3 : 3)) * 0.6; c.s = focus.z + (r() - 0.5) * R_SPAWN * 2; }
-      else { const sz = this.st[Math.floor(r() * this.st.length)]; c.line = sz + (dir > 0 ? 3 : -3); c.s = focus.x + (r() - 0.5) * R_SPAWN * 2; }
+      if (alongZ) { const ax = this.av[Math.floor(r() * this.av.length)]; c.line = ax + (dir > 0 ? -1 : 1) * LANE_AV[r() < 0.5 ? 0 : 1]; c.s = focus.z + (r() - 0.5) * R_SPAWN * 2; }
+      else { const sz = this.st[Math.floor(r() * this.st.length)]; c.line = sz + (dir > 0 ? LANE_ST : -LANE_ST); c.s = focus.x + (r() - 0.5) * R_SPAWN * 2; }
       c.axis = alongZ ? 'z' : 'x'; c.dir = dir;
       const x = alongZ ? c.line : c.s, z = alongZ ? c.s : c.line;
-      if (!onIsland(x, z, -10) || Math.hypot(x - focus.x, z - focus.z) < 80) continue;
+      const ax2 = alongZ ? x : x + dir * 30, az2 = alongZ ? z + dir * 30 : z; // ni dans le parc, ni juste avant d'y entrer
+      if (!onIsland(x, z, -10) || inPark(x, z, 6) || inPark(ax2, az2) || Math.hypot(x - focus.x, z - focus.z) < 80) continue;
       c.pos.set(x, 0, z); c.v = 8 + r() * 6; c.vmax = c.v; c.active = true; c.state = 'drive'; c.hp = 60; c.dead = false; c.yaw = alongZ ? (dir > 0 ? 0 : Math.PI) : (dir > 0 ? Math.PI / 2 : -Math.PI / 2); c.roll = 0; c.pitch = 0; c.turnCd = 0;
       return true;
     }
@@ -146,12 +147,20 @@ export class Traffic {
     const want = gap < 8 ? 0 : gap < 20 ? c.vmax * (gap - 8) / 12 : c.vmax;
     c.v += clamp(want - c.v, -12 * dt, 4 * dt);
     c.s += c.v * c.dir * dt;
-    // carrefour : tourner parfois (à droite), sinon continuer
+    // carrefour : tourner parfois (à droite), sinon continuer ; jamais vers l'intérieur du parc. Le virage part quand la voiture
+    // passe sur la voie de la rue croisée (pas de saut de côté)
     c.turnCd -= dt;
-    const cross = c.axis === 'z' ? this.st : this.av, at = cross.find((q) => Math.abs(q - c.s) < 0.6 + c.v * dt);
-    if (at !== undefined && c.turnCd <= 0 && this.rand() < 0.3) {
-      const nd = c.axis === 'z' ? -c.dir : c.dir, nl = c.axis === 'z' ? at + (nd > 0 ? 3 : -3) : at + (nd > 0 ? -4.5 : 4.5);
-      const ns = c.axis === 'z' ? c.line : c.line; c.axis = c.axis === 'z' ? 'x' : 'z'; c.dir = nd; c.line = nl; c.s = ns; c.turnCd = 3;
+    const cross = c.axis === 'z' ? this.st : this.av, right = c.axis === 'z' ? -c.dir : c.dir;
+    const laneOf = (q, nd) => c.axis === 'z' ? q + (nd > 0 ? LANE_ST : -LANE_ST) : q + (nd > 0 ? -LANE_AV[0] : LANE_AV[0]);
+    const at = cross.find((q) => Math.abs(laneOf(q, right) - c.s) < 0.6 + c.v * dt);
+    if (at !== undefined && c.turnCd < 2.5) { // pas deux virages au même carrefour
+      const P = (axis, line, s) => (axis === 'z' ? inPark(line, s) : inPark(s, line));
+      const nx = c.axis === 'z' ? 'x' : 'z', okTurn = (nd) => !P(nx, laneOf(at, nd), c.line + nd * 25);
+      let nd = null;
+      if (P(c.axis, c.line, at + c.dir * 25)) nd = okTurn(right) ? right : okTurn(-right) ? -right : 0; // tout droit = dans le parc
+      else if (c.turnCd <= 0 && this.rand() < 0.3 && okTurn(right)) nd = right;
+      if (nd) { const nl = laneOf(at, nd); c.s = c.line; c.axis = nx; c.dir = nd; c.line = nl; c.turnCd = 3; }
+      else if (nd === 0) { const ax = (c.axis === 'z' ? this.av : this.st).reduce((m, q) => (Math.abs(q - c.line) < Math.abs(m - c.line) ? q : m)); c.dir = -c.dir; c.line = 2 * ax - c.line; c.turnCd = 3; } // demi-tour : voie d'en face
     }
     if (c.axis === 'z') { c.pos.set(c.line, 0, c.s); c.yaw += clamp(((c.dir > 0 ? 0 : Math.PI) - c.yaw + Math.PI * 3) % (Math.PI * 2) - Math.PI, -dt * 3, dt * 3); }
     else { c.pos.set(c.s, 0, c.line); c.yaw += clamp(((c.dir > 0 ? Math.PI / 2 : -Math.PI / 2) - c.yaw + Math.PI * 3) % (Math.PI * 2) - Math.PI, -dt * 3, dt * 3); }
@@ -165,7 +174,7 @@ export class Traffic {
     const fl = G.world.floor(c.pos.x, c.pos.z, c.pos.y + 0.5);
     if (c.pos.y < fl) { c.pos.y = fl; if (c.vel.y < -4) { c.vel.y *= -0.3; G.fx.dust(c.pos, 4, 3, 1.5); G.audio.play('crash', 0.4); c.hp -= 5; } else c.vel.y = 0; c.vel.x *= 0.92; c.vel.z *= 0.92; c.spin *= 0.8; c.roll *= 0.85; }
     if (G.world.water(c.pos.x, c.pos.z) && c.pos.y < -1) { c.active = false; G.fx.water(c.pos, t1.set(0, 8, 0), 20); }
-    if (c.physT > 4 && c.vel.length() < 1) { c.thrown = false; if (c.wreck) c.state = 'wreck'; else { c.state = 'drive'; c.roll = 0; c.v = 0; c.s = c.axis === 'z' ? c.pos.z : c.pos.x; } }
+    if (c.physT > 4 && c.vel.length() < 1) { c.thrown = false; if (c.wreck) c.state = 'wreck'; else if (!c.getaway && inPark(c.pos.x, c.pos.z)) c.active = false; else { c.state = 'drive'; c.roll = 0; c.v = 0; c.s = c.axis === 'z' ? c.pos.z : c.pos.x; } }
   }
   spawnPed(q, focus) {
     const r = this.rand, b = this.G.world.blocks[Math.floor(r() * this.G.world.blocks.length)]; if (b.zone === 'park' && r() < 0.5) return;

@@ -75,7 +75,7 @@ export class Strange extends Hero {
   bolt() {
     const G = this.G; this.boltCd = 0.3; const from = V().setFromMatrixPosition(this.rig.handR.matrixWorld), to = this.aim(120);
     G.fx.bolt(from, to, [1, 0.6, 0.2], 10, 0.5); G.fx.sparks(to, 10, [1, 0.6, 0.2], 6, 0.3, 0.3); G.audio.play('magic', 0.6);
-    G.combat.hit(to, 2, 28 * (1 + (G.save.heroes.strange?.up.power || 0) * 0.2), V(0, 4, 0), this, 'energy'); G.world.extinguish?.(to, 4, 0.4);
+    G.combat.hit(to, 2, 28 * (1 + (G.save.heroes.strange?.up.power || 0) * 0.2), V(0, 4, 0), this, 'energy');
   }
   portal() {
     const G = this.G; this.cdPortal = 3; const to = this.aim(400); to.y = Math.max(to.y, G.world.floor(to.x, to.z, to.y + 1));

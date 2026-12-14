@@ -45,7 +45,6 @@ G.traffic = new Traffic(G);
 G.events = new Events(G);
 G.hq = buildHQ(G);
 G.world.react = (p, r, f, src) => G.traffic.react(p, r, f, src);
-G.world.extinguish = (p, r, k) => G.events.extinguish(p, r, k);
 globalThis.__nh = G; // inspection pendant les tests
 
 for (const def of HEROES) G.heroes[def.id] = new def.cls(G, def);

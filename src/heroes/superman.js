@@ -1,5 +1,5 @@
 /* Superman : décollage (Espace), vol très rapide (Maj : jusqu'à ~900 km/h, bang), poing en avant en vol, frappe puissante (clic),
-   vision laser (1, maintenu), souffle glacé (2, maintenu : éteint les feux, gèle les ennemis), soulever et lancer une voiture (3),
+   vision laser (1, maintenu), souffle glacé (2, maintenu : gèle les ennemis), soulever et lancer une voiture (3),
    charge supersonique (F). Cape rouge simulée. */
 import * as THREE from 'three';
 import { Hero } from './Hero.js';
@@ -74,7 +74,6 @@ export class Superman extends Hero {
       for (let i = 0; i < 6; i++) G.fx.smoke.emit(from.x, from.y, from.z, d.x * 18 + (Math.random() - 0.5) * 4, d.y * 18 + (Math.random() - 0.5) * 4, d.z * 18 + (Math.random() - 0.5) * 4, 0.9, 0.3, 2.5, 0.8, 0.92, 1, 0.6, 0, 1.2);
       const at = from.clone().addScaledVector(d, 9);
       for (const t of G.combat.near(at, 6)) { t.stun?.(3); t.hurt(15 * dt, d.clone().multiplyScalar(4), this, 'cold', at); }
-      G.world.extinguish?.(at, 9, dt * 1.5);
       if (Math.random() < 0.1) G.audio.play('whoosh', 0.4);
     }
   }

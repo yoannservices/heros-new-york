@@ -120,13 +120,12 @@ export class Flash extends Hero {
     const n = this.melee(9 * (1 + (this.G.save.heroes.flash?.up.power || 0) * 0.2) + this.spd * 0.3, 2.4, 6 + this.spd * 0.2);
     if (n) this.G.fx.bolt(t1.copy(this.pos).setY(this.pos.y + 1.3), t2.copy(this.pos).setY(this.pos.y + 1.3).add(t3.set(Math.sin(this.yaw), 0, Math.cos(this.yaw)).multiplyScalar(2)), [1, 0.9, 0.5], 4, 0.4);
   }
-  tornado(dt) { // il tourne autour du point de départ : aspire les ennemis, éteint les feux
+  tornado(dt) { // il tourne autour du point de départ : aspire les ennemis
     const G = this.G; this.torT -= dt; const a = this.t * 14, R = 4.5;
     this.pos.set(this.torC.x + Math.cos(a) * R, this.torC.y, this.torC.z + Math.sin(a) * R); this.yaw = -a; this.spd = 60;
     for (let i = 0; i < 6; i++) { const b = Math.random() * 6.28, h = Math.random() * 12; G.fx.smoke.emit(this.torC.x + Math.cos(b) * (1 + h * 0.4), this.torC.y + h, this.torC.z + Math.sin(b) * (1 + h * 0.4), -Math.sin(b) * 8, 3, Math.cos(b) * 8, 0.8, 1, 2.5, 0.7, 0.7, 0.75, 0.45, 0, 0.5); }
     G.fx.bolt(t1.copy(this.pos).setY(this.pos.y + 1), t2.set(this.torC.x, this.torC.y + 6, this.torC.z), [1, 0.85, 0.4], 6, 1.2);
     for (const t of G.combat.near(this.torC, 16)) { const c = t.center(t1); t.hurt(25 * dt, t2.subVectors(this.torC, c).normalize().multiplyScalar(8).setY(10), this, 'wind', c); }
-    G.world.extinguish?.(this.torC, 18, dt * 2);
     G.world.react?.(this.torC, 14, 10, this);
     this.animate(dt, { mode: 'sprint', cadence: 40 });
   }

@@ -1,6 +1,6 @@
 /* Hulk : 2,6 m, très résistant. Saut géant chargé (maintenir Espace puis relâcher : on franchit des tours), atterrissage qui
    fissure le sol et projette tout, escalade des murs en y plantant les doigts, coups dévastateurs (clic), frappe au sol (1),
-   applaudissement (2 : onde de choc qui éteint les feux), soulever et lancer une voiture (3), rage (F). */
+   applaudissement (2 : onde de choc), soulever et lancer une voiture (3), rage (F). */
 import * as THREE from 'three';
 import { Hero, GRAV } from './Hero.js';
 import { makeBody, mats } from './body.js';
@@ -91,7 +91,7 @@ export class Hulk extends Hero {
     const G = this.G; this.cdClap = 5; G.audio.play('boom', 0.8); G.rig.shake(0.7); this.punchT = 0.001;
     const f = t1.set(Math.sin(this.yaw), 0, Math.cos(this.yaw)), at = t2.copy(this.pos).addScaledVector(f, 8).setY(this.pos.y + 1.5);
     G.fx.ring(at, 12, 0.5, [0.9, 0.95, 1]); for (let i = 0; i < 40; i++) G.fx.smoke.emit(at.x, at.y, at.z, f.x * 20 + (Math.random() - 0.5) * 10, (Math.random() - 0.5) * 6, f.z * 20 + (Math.random() - 0.5) * 10, 0.8, 1, 4, 0.8, 0.85, 0.9, 0.4, 0, 2);
-    G.combat.hit(at, 9, 45 * this.pow(), f.clone().multiplyScalar(30).setY(8), this, 'wind'); G.world.react?.(at, 10, 35, this); G.world.extinguish?.(at, 16, 1);
+    G.combat.hit(at, 9, 45 * this.pow(), f.clone().multiplyScalar(30).setY(8), this, 'wind'); G.world.react?.(at, 10, 35, this);
   }
 }
 function G_dust(h, n) { h.G.fx.dust(h.pos, n, 8, 3); }
