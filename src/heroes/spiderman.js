@@ -294,7 +294,8 @@ export class SpiderMan extends Hero {
     const up = tmp.subVectors(this.Avis, this.pos).normalize(), fw = d.copy(this.vel).addScaledVector(up, -this.vel.dot(up));
     let quat = null;
     if (fw.lengthSq() > 0.01) { fw.normalize(); const x = f.crossVectors(up, fw); quat = Q.setFromRotationMatrix(M4.makeBasis(x, up, fw)); }
-    this.animate(dt, { mode: 'swing', swingK: clamp(this.vel.y / 20, -1, 1), quat, orientK: 9, postQ: this.trickT ? this.trickTurn(dt) : undefined });
+    const lean = clamp(0.2 + this.vel.length() / 50 + clamp(-this.vel.y / 18, 0, 1) * 0.35, 0, 1); // le buste s'avance avec la vitesse et plonge quand l'élan retombe
+    this.animate(dt, { mode: 'swing', swingK: clamp(this.vel.y / 20, -1, 1), swingLean: lean, quat, orientK: 9, postQ: this.trickT ? this.trickTurn(dt) : undefined });
     // toile tirée depuis la vraie main droite
     this.root.updateMatrixWorld(true); this.rig.handR.getWorldPosition(hand); G.fx.line(hand, this.Avis, [0.92, 0.94, 1]);
   }

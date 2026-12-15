@@ -119,12 +119,13 @@ export function pose(r, s, dt) {
       p.head[1] = T * 0.4; p.chest[1] = T * 0.15; p.lift = sin(tt * 2.2) * 0.04;
       break;
     }
-    case 'swing': { // bras droit tendu vers la toile, jambes qui suivent l'élan et l'accélération, buste qui pivote
-      const k = s.swingK || 0, T = s.turn || 0, aF = s.accF || 0, aR = s.accR || 0;
-      p.armR[0] = -2.7; p.armR[2] = 0.25; p.foreR[0] = -0.1; p.armL[0] = -0.3 - k * 0.6 + aF * 0.5; p.armL[2] = -0.7 - Math.abs(T) * 0.5; p.foreL[0] = -1.1 + Math.abs(aR) * 0.5;
-      p.thighL[0] = -0.9 - k * 0.5 + aF * 0.5; p.thighR[0] = -0.3 + k * 0.4 + aF * 0.6; p.shinL[0] = 1.6 - k * 0.4; p.shinR[0] = 0.8 + k * 0.5;
+    case 'swing': { // bras droit tendu vers la toile ; le buste s'avance avec la vitesse (swingLean), jambes qui traînent, tête qui regarde devant
+      const k = s.swingK || 0, T = s.turn || 0, aF = s.accF || 0, aR = s.accR || 0, L = s.swingLean ?? 0.3;
+      p.bodyX = L * 1.2;
+      p.armR[0] = -2.7; p.armR[2] = 0.25; p.foreR[0] = -0.1; p.armL[0] = -0.3 - k * 0.6 + aF * 0.5 + L * 0.5; p.armL[2] = -0.7 - Math.abs(T) * 0.5; p.foreL[0] = -1.1 + Math.abs(aR) * 0.5 + L * 0.6;
+      p.thighL[0] = -0.9 - k * 0.5 + aF * 0.5 + L * 0.9; p.thighR[0] = -0.3 + k * 0.4 + aF * 0.6 + L * 0.5; p.shinL[0] = 1.6 - k * 0.4 - L * 0.9; p.shinR[0] = 0.8 + k * 0.5 - L * 0.3;
       p.thighL[2] = 0.1 - aR * 0.4; p.thighR[2] = -0.1 - aR * 0.4;
-      p.spine[0] = -0.15 + k * 0.3; p.chest[1] = T * 0.35; p.head[1] = T * 0.5; p.head[0] = -k * 0.3;
+      p.spine[0] = -0.1 + k * 0.2 + L * 0.2; p.chest[1] = T * 0.35; p.head[1] = T * 0.5; p.head[0] = -L * 0.7 - k * 0.1;
       break;
     }
     case 'flip': { // figure : en boule (salto) ou étiré (vrille)

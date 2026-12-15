@@ -8,7 +8,7 @@ import { V, clamp, damp, dampA, canvas } from '../core/util.js';
 import { Vehicle } from '../vehicles/vehicle.js';
 import { Cape } from './cape.js';
 
-const t1 = V(), t2 = V(), t3 = V();
+const t1 = V(), t2 = V(), t3 = V(), gn = V(), gd = V(), gf = V(), gh = V(), M4 = new THREE.Matrix4(), Q = new THREE.Quaternion();
 
 export class Batman extends Hero {
   build() {
@@ -76,7 +76,7 @@ export class Batman extends Hero {
     return [{ k: '1', name: 'Batarang', ready: c(this.cdRang, 1.2) }, { k: '2', name: 'Bombe fumigène', ready: c(this.cdSmoke, 10) }, { k: '3', name: 'Contre-attaque', ready: c(this.cdCounter, 3) }, { k: 'F', name: 'Vision de détective', ready: 1, on: this.detective }, { k: 'B', name: 'Batmobile (2× : Batmoto)', ready: 1 }];
   }
   onEnter() { this.capeObj.show(true); this.st = this.ground ? 'ground' : 'air'; }
-  onLeave() { this.capeObj.show(false); if (this.st === 'board') this.st = 'air'; if (this.vehicle) this.exitVehicle(); for (const v of Object.values(this.vehicles)) v.hide(); }
+  onLeave() { this.capeObj.show(false); if (this.st === 'board' || this.st === 'grapple') this.st = 'air'; if (this.vehicle) this.exitVehicle(); for (const v of Object.values(this.vehicles)) v.hide(); }
   hud() {
     if (this.vehicle) return this.vehicle.hud();
     const sp = this.vel.length();
@@ -102,7 +102,7 @@ export class Batman extends Hero {
     if (this.vehicle) {
       this.vehicle.update(dt, I);
       this.pos.copy(this.vehicle.pos); this.vel.copy(this.vehicle.vel); this.yaw = this.vehicle.yaw;
-      if (I.hit.use) this.exitVehicle();
+      if (I.hit.use) { this.exitVehicle(); return; } // (avant : seat() sur un véhicule déjà nul, exception, E jamais consommé : il remontait)
       this.vehicle.seat(this); this.capeObj.mesh.visible = false;
       this.updateRangs(dt);
       return;
@@ -110,7 +110,7 @@ export class Batman extends Hero {
     if (!this.capeObj.mesh.visible) this.capeObj.show(true);
     this.nearVehicle = Object.values(this.vehicles).find((v) => v.ready && v.pos.distanceTo(this.pos) < 5);
     if (I.hit.use && this.nearVehicle) return this.enterVehicle(this.nearVehicle);
-    if (I.hit.aim) this.grapple();
+    if (I.hit.aim && this.st !== 'grapple') this.grapple();
     if (I.hit.attack) this.strike();
     if (I.hit.p1 && !this.cdRang) this.batarang();
     if (I.hit.p2 && !this.cdSmoke) this.smoke();
@@ -119,17 +119,20 @@ export class Batman extends Hero {
     this.updateRangs(dt);
     this.capeObj.update(dt, this.rig.chest, this.vel, this.yaw, this.st === 'glide' ? 'wings' : 'normal');
   }
-  // le véhicule appelé arrive à sa hauteur : saut automatique en arc jusqu'au siège (0,6 s), puis il prend le volant
-  board(v) { if (this.vehicle || this.st === 'board') return; this.boardV = v; this.boardT = 0; this.boardP = this.pos.clone(); this.st = 'board'; this.G.audio.play('jump'); }
+  /* le véhicule appelé est à sa hauteur : 'walk' = saut en arc (0,6 s) ; 'dive' = piqué, la cape se déploie, la verrière
+     s'ouvre, il plonge dedans (0,85 s). Puis il prend le volant. */
+  board(v, mode = 'walk') { if (this.vehicle || this.st === 'board') return; this.boardV = v; this.boardT = 0; this.boardMode = mode; this.boardP = this.pos.clone(); this.st = 'board'; this.G.audio.play(mode === 'dive' ? 'whoosh' : 'jump'); }
   st_board(dt) {
-    const v = this.boardV, T = 0.6; this.boardT += dt; const k = Math.min(1, this.boardT / T), e = k * k * (3 - 2 * k);
-    v.seatPos(t1); this.pos.lerpVectors(this.boardP, t1, e); this.pos.y += Math.sin(k * Math.PI) * 2.2;
-    this.vel.copy(v.vel); this.yaw = dampA(this.yaw, v.yaw, 10, dt);
-    this.animate(dt, { mode: k < 0.75 ? 'air' : 'sit', noFall: true });
-    this.capeObj.update(dt, this.rig.chest, this.vel, this.yaw, 'normal');
+    const v = this.boardV, dive = this.boardMode === 'dive', T = dive ? 0.85 : 0.6; this.boardT += dt; const k = Math.min(1, this.boardT / T), e = dive ? k * k : k * k * (3 - 2 * k), old = t2.copy(this.pos);
+    v.seatPos(t1); this.pos.lerpVectors(this.boardP, t1, e); if (!dive) this.pos.y += Math.sin(k * Math.PI) * 2.2;
+    this.vel.copy(this.pos).sub(old).divideScalar(Math.max(dt, 1e-3)); if (!dive) this.vel.add(v.vel);
+    this.yaw = dampA(this.yaw, v.yaw, 10, dt);
+    v.openTarget = k < 0.8 ? 1 : 0; // la verrière (Batmobile) s'ouvre à l'approche et se referme sur lui
+    this.animate(dt, { mode: k < 0.6 ? (dive ? 'glide' : 'air') : 'sit', noFall: true });
+    this.capeObj.update(dt, this.rig.chest, this.vel, this.yaw, k < 0.6 ? 'wings' : 'normal'); // cape déployée pendant l'approche
     if (k >= 1) { this.st = 'ground'; this.enterVehicle(v); }
   }
-  enterVehicle(v) { this.vehicle = v; v.enter(this); this.root.visible = true; this.G.audio.play('ok'); this.G.hud.toast(v.def.name + ' : E pour descendre'); }
+  enterVehicle(v) { this.vehicle = v; v.enter(this); v.openTarget = 0; this.root.visible = true; this.G.audio.play('ok'); this.G.hud.toast(v.def.name + ' : E pour descendre'); }
   exitVehicle() { const v = this.vehicle; this.vehicle = null; v.exit(); this.pos.copy(v.pos).add(t1.set(Math.cos(v.yaw), 0, -Math.sin(v.yaw)).multiplyScalar(-2.6)); this.pos.y = this.G.world.floor(this.pos.x, this.pos.z, this.pos.y + 2); this.vel.set(0, 0, 0); this.st = 'ground'; this.rig.body.position.y = 0.93; this.capeObj.init = false; }
   st_ground(dt, I) {
     const hs = this.walk(dt, I, 7.5, 12.5);
@@ -140,9 +143,11 @@ export class Batman extends Hero {
   st_air(dt, I) {
     this.airSteer(I, 8, dt);
     if (I.down.jump && this.vel.y < 2 && !this.ground) { this.st = 'glide'; this.gs = Math.max(14, Math.hypot(this.vel.x, this.vel.z)); this.G.audio.play('whoosh'); }
+    const dive = I.down.descend; // X en l'air, sans cape : piqué (vers la Batmobile, un ennemi...)
+    if (dive) this.vel.y = Math.max(-55, this.vel.y - 40 * dt);
     this.integrate(dt);
     if (this.ground) this.st = 'ground';
-    this.animate(dt, { mode: 'air' });
+    this.animate(dt, dive ? { mode: 'fly', flyK: -0.9, noFall: true } : { mode: 'air' });
   }
   st_glide(dt, I) {
     // vol plané : ~60 km/h en descente douce ; piquer (X) jusqu'à ~140 km/h ; relâcher après un piqué = remontée (la vitesse devient de l'altitude)
@@ -160,26 +165,48 @@ export class Batman extends Hero {
     this.animate(dt, { mode: 'glide' });
     this.root.rotateX(clamp(-this.vel.y / this.gs, -1, 1) * 0.5);
   }
+  /* grappin (2026-12-15) comme la toile de Spider-Man : accroché tant que le clic droit est maintenu, lâché au relâchement.
+     Pendule à corde de longueur fixe, élan conservé, rétraction lente ; Espace au lâcher = vol plané. */
   grapple() {
     const G = this.G, o = G.cam.position, d = G.cam.getWorldDirection(t1).clone();
     let h = G.world.col.ray(o, d, 85, false), to;
     if (h && h.b) to = V(clamp(h.x, h.b.minx, h.b.maxx), h.b.maxy, clamp(h.z, h.b.minz, h.b.maxz)); // on vise le rebord du toit au-dessus du point touché
     else { const a = G.world.col.anchor(this.pos, t2.copy(this.pos).addScaledVector(d.setY(0).normalize(), 25).setY(this.pos.y + 20), d, 70, 3); if (a) to = V(a.x, a.b.maxy, a.z); }
-    if (!to || to.y - this.pos.y > 120) return;
-    this.grapTo = to; this.st = 'grapple'; this.grapT = 0; G.audio.play('grapple');
+    if (!to || to.y - this.pos.y < 4 || to.y - this.pos.y > 120) return;
+    this.A = to; this.L = clamp(this.pos.distanceTo(to), 8, 110);
+    const minY = G.world.floor(this.pos.x, this.pos.z, this.pos.y) + 2.5; this.Lt = Math.min(this.L, Math.max(8, to.y - minY)); this.Lmin = Math.max(8, this.Lt * 0.6);
+    const rn = gn.subVectors(this.pos, to).normalize(), vr = this.vel.dot(rn);
+    if (vr > 0) { const sp = this.vel.length(); this.vel.addScaledVector(rn, -vr); if (this.vel.lengthSq() < 4) this.vel.copy(this.camFwd(gd).setY(0).normalize()).addScaledVector(rn, -gd.dot(rn)); this.vel.setLength(sp); } // la chute devient balancement
+    this.st = 'grapple'; this.grapT = 0; this.ground = false; G.audio.play('grapple');
   }
   st_grapple(dt, I) {
-    const G = this.G; this.grapT += dt; const d = t1.subVectors(this.grapTo, this.pos), L = d.length();
-    G.fx.line(this.wpos(this.rig.handR, t2), this.grapTo, [0.25, 0.25, 0.28]);
-    if (L < 1.6 || this.grapT > 4) { // arrivée : on se hisse sur le toit, Espace = propulsion en vol plané
-      this.pos.copy(this.grapTo); this.pos.y += 0.1; this.vel.set(0, 6, 0); this.pos.addScaledVector(t2.set(d.x, 0, d.z).normalize(), 1.2);
-      if (I.down.jump) { this.vel.copy(t2.set(Math.sin(this.yaw), 0, Math.cos(this.yaw)).multiplyScalar(22)).setY(16); this.st = 'glide'; this.gs = 24; G.audio.play('whoosh'); } else this.st = 'air';
-      return;
+    const G = this.G; this.grapT += dt;
+    if (this.L > this.Lt) this.L = Math.max(this.Lt, this.L - Math.min(12, (this.L - this.Lt) * 3 + 2) * dt);
+    this.vel.y -= GRAV * dt;
+    gn.subVectors(this.pos, this.A); const dist = gn.length(); gn.divideScalar(dist || 1);
+    const w = this.wish(I), below = -gn.y;
+    this.vel.x += w.x * 9 * dt; this.vel.z += w.z * 9 * dt;
+    const hv = gd.set(this.vel.x, 0, this.vel.z), hs = hv.length();
+    if (hs > 1 && below > 0.5) this.vel.addScaledVector(hv.divideScalar(hs), (I.down.boost ? 22 : 14) * dt * below);
+    if (below > 0.3 && this.L > this.Lmin) this.L = Math.max(this.Lmin, this.L - 2.5 * dt);
+    const vmax = Math.max(60, Math.sqrt(5 * GRAV * this.L)), sp = this.vel.length(); if (sp > vmax) this.vel.multiplyScalar(vmax / sp);
+    this.integrate(dt, 0, { noGrav: true });
+    gn.subVectors(this.pos, this.A); const dd = gn.length();
+    if (dd > this.L) { gn.divideScalar(dd); this.pos.copy(this.A).addScaledVector(gn, this.L); const vr = this.vel.dot(gn); if (vr > 0) this.vel.addScaledVector(gn, -vr); }
+    if (hs > 1) this.yaw = dampA(this.yaw, Math.atan2(this.vel.x, this.vel.z), 8, dt);
+    if (!I.down.aim) { // clic droit relâché : la corde lâche, petit saut d'élan ; Espace tenu = vol plané
+      this.st = 'air'; this.vel.y += 5; const fw = gd.set(this.vel.x, 0, this.vel.z); if (fw.lengthSq() > 1) this.vel.addScaledVector(fw.normalize(), 3);
+      if (I.down.jump) { this.st = 'glide'; this.gs = Math.max(16, Math.hypot(this.vel.x, this.vel.z)); G.audio.play('whoosh'); } else G.audio.play('whoosh', 0.7);
+      this.capeObj.update(dt, this.rig.chest, this.vel, this.yaw, 'normal'); return;
     }
-    this.vel.copy(d).divideScalar(L).multiplyScalar(Math.min(42, 15 + this.grapT * 50));
-    this.integrate(dt, 0, { noGrav: true }); this.yaw = Math.atan2(d.x, d.z);
-    if (this.wall.b && this.vel.length() < 5) { this.pos.y += 2 * dt * 10; }
-    this.animate(dt, { mode: 'swing', aimR: 1 });
+    if (this.ground && this.A.y > this.pos.y + 2) { this.L = Math.max(6, this.L - 18 * dt); this.Lt = Math.min(this.Lt, this.L); this.Lmin = Math.min(this.Lmin, this.L); } // au sol : la corde le soulève
+    // corps : axe haut vers l'accroche, ventre dans le sens de la vitesse, buste qui s'avance avec la vitesse (comme Spider-Man)
+    const up = gh.subVectors(this.A, this.pos).normalize(), fw = gf.copy(this.vel).addScaledVector(up, -this.vel.dot(up));
+    let quat = null; if (fw.lengthSq() > 0.01) { fw.normalize(); quat = Q.setFromRotationMatrix(M4.makeBasis(gd.crossVectors(up, fw), up, fw)); }
+    const lean = clamp(0.2 + this.vel.length() / 50 + clamp(-this.vel.y / 18, 0, 1) * 0.35, 0, 1);
+    this.animate(dt, { mode: 'swing', swingK: clamp(this.vel.y / 20, -1, 1), swingLean: lean, quat, orientK: 9 });
+    this.capeObj.update(dt, this.rig.chest, this.vel, this.yaw, 'normal');
+    this.root.updateMatrixWorld(true); G.fx.line(this.rig.handR.getWorldPosition(gh), this.A, [0.25, 0.25, 0.28]);
   }
   strike() { // le coup attire vers l'ennemi le plus proche devant (combat en chaîne)
     const G = this.G, near = G.combat.near(this.pos, 7).filter((t) => !t.friendly);

@@ -169,6 +169,19 @@ export class IronMan extends Hero {
     if (I.hit.special && !this.cdSlam && !this.ground) { this.slamming = true; this.cdSlam = 4; }
     this.updateWeapons(dt);
     // vol
+    // décollage depuis le sol (2026-12-15) : 0,3 s accroupi, réacteurs des bottes qui montent en puissance et soulèvent la poussière, puis poussée verticale
+    if (!this.flying && !this.takeoffT && this.ground && I.hit.jump) { this.takeoffT = 0.3; G.audio.play('repulsor'); }
+    if (this.takeoffT > 0) {
+      this.takeoffT -= dt; const k = clamp(1 - this.takeoffT / 0.3, 0, 1);
+      this.vel.x = damp(this.vel.x, 0, 8, dt); this.vel.z = damp(this.vel.z, 0, 8, dt); this.integrate(dt);
+      jet.set(0.25 + k * 0.6, 0.5 + k); this.jetGlow(0.1 + k * 0.5);
+      G.fx.dust(this.pos, 2, 3 + k * 6, 1.2); G.fx.sparks(this.pos, 2, [0.7, 0.9, 1], 4 + k * 6, 0.3, 0.2);
+      if (this.takeoffT <= 0) {
+        this.takeoffT = 0; this.flying = true; this.ground = false; this.vel.y = 26;
+        G.fx.ring(V().copy(this.pos).setY(this.pos.y + 0.1), 7, 0.5, [0.8, 0.92, 1]); G.fx.dust(this.pos, 16, 9, 2.2); G.rig.shake(0.5); G.audio.play('whoosh', 0.8);
+      }
+      this.animate(dt, { mode: 'land' }); this.root.updateMatrixWorld(true); this.animSuit(dt); return;
+    }
     if (!this.flying && I.hit.jump) { this.flying = true; this.vel.y = Math.max(this.vel.y, 9); G.audio.play('repulsor'); G.fx.dust(this.pos, 8, 6, 2); }
     let mode;
     if (this.flying) mode = this.fly(dt, I, jet);
