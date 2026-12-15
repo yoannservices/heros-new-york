@@ -57,7 +57,8 @@ export class Traffic {
       c.axis = alongZ ? 'z' : 'x'; c.dir = dir;
       const x = alongZ ? c.line : c.s, z = alongZ ? c.s : c.line;
       const ax2 = alongZ ? x : x + dir * 30, az2 = alongZ ? z + dir * 30 : z; // ni dans le parc, ni juste avant d'y entrer
-      if (!onIsland(x, z, -10) || inPark(x, z, 6) || inPark(ax2, az2) || Math.hypot(x - focus.x, z - focus.z) < 80) continue;
+      if (!(alongZ ? this.st : this.av).some((q) => (q - c.s) * dir > 6)) continue; // pas de carrefour devant : elle irait droit au bord
+      if (!onIsland(x, z, -2) || inPark(x, z, 6) || inPark(ax2, az2) || Math.hypot(x - focus.x, z - focus.z) < 80) continue;
       c.pos.set(x, 0, z); c.v = 8 + r() * 6; c.vmax = c.v; c.active = true; c.state = 'drive'; c.hp = 60; c.dead = false; c.yaw = alongZ ? (dir > 0 ? 0 : Math.PI) : (dir > 0 ? Math.PI / 2 : -Math.PI / 2); c.roll = 0; c.pitch = 0; c.turnCd = 0;
       return true;
     }
@@ -155,9 +156,12 @@ export class Traffic {
     const at = cross.find((q) => Math.abs(laneOf(q, right) - c.s) < 0.6 + c.v * dt);
     if (at !== undefined && c.turnCd < 2.5) { // pas deux virages au même carrefour
       const P = (axis, line, s) => (axis === 'z' ? inPark(line, s) : inPark(s, line));
-      const nx = c.axis === 'z' ? 'x' : 'z', okTurn = (nd) => !P(nx, laneOf(at, nd), c.line + nd * 25);
+      const nx = c.axis === 'z' ? 'x' : 'z', nlist = c.axis === 'z' ? this.av : this.st;
+      const okTurn = (nd) => !P(nx, laneOf(at, nd), c.line + nd * 25) && nlist.some((q) => (q - c.line) * nd > 1); // ni parc, ni cul-de-sac
       let nd = null;
-      if (P(c.axis, c.line, at + c.dir * 25)) nd = okTurn(right) ? right : okTurn(-right) ? -right : 0; // tout droit = dans le parc
+      // tout droit = dans le parc, ou plus aucune rue croisée avant le bord de l'île (sinon la voiture disparaissait au bord)
+      const deadEnd = !cross.some((q) => (q - at) * c.dir > 1);
+      if (deadEnd || P(c.axis, c.line, at + c.dir * 25)) nd = okTurn(right) ? right : okTurn(-right) ? -right : 0;
       else if (c.turnCd <= 0 && this.rand() < 0.3 && okTurn(right)) nd = right;
       if (nd) { const nl = laneOf(at, nd); c.s = c.line; c.axis = nx; c.dir = nd; c.line = nl; c.turnCd = 3; }
       else if (nd === 0) { const ax = (c.axis === 'z' ? this.av : this.st).reduce((m, q) => (Math.abs(q - c.line) < Math.abs(m - c.line) ? q : m)); c.dir = -c.dir; c.line = 2 * ax - c.line; c.turnCd = 3; } // demi-tour : voie d'en face
@@ -165,7 +169,7 @@ export class Traffic {
     if (c.axis === 'z') { c.pos.set(c.line, 0, c.s); c.yaw += clamp(((c.dir > 0 ? 0 : Math.PI) - c.yaw + Math.PI * 3) % (Math.PI * 2) - Math.PI, -dt * 3, dt * 3); }
     else { c.pos.set(c.s, 0, c.line); c.yaw += clamp(((c.dir > 0 ? Math.PI / 2 : -Math.PI / 2) - c.yaw + Math.PI * 3) % (Math.PI * 2) - Math.PI, -dt * 3, dt * 3); }
     c.pos.y = this.G.world.floor(c.pos.x, c.pos.z, 2) > 1 ? 0 : 0;
-    if (!onIsland(c.pos.x, c.pos.z, -8)) c.active = false;
+    if (!onIsland(c.pos.x, c.pos.z, 2)) c.active = false; // seulement si elle a vraiment quitté l'île (projetée à l'eau)
   }
   phys(c, dt) { // voiture projetée : vol, tonneaux, rebonds, puis carcasse ou retour à la route
     const G = this.G; c.physT += dt; c.vel.y -= 22 * dt;

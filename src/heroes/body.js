@@ -17,7 +17,7 @@ const LEG_U = [[0, 0.105], [0.15, 0.11], [0.55, 0.084], [0.9, 0.064], [1, 0.058]
 const LEG_L = [[0, 0.058], [0.12, 0.066], [0.35, 0.064], [0.8, 0.04], [1, 0.037]];
 
 export function makeBody(mat, o = {}) {
-  const S = o.scale || 1, bulk = o.bulk || 1, root = new THREE.Group(), M = (z) => mat(z) || mat('suit');
+  const S = o.scale || 1, bulk = o.bulk || 1, root = new THREE.Group(), M = (z, f) => mat(z) || (f && mat(f)) || mat('suit');
   const J = (name, parent, x, y, z) => { const g = new THREE.Group(); g.name = name; g.position.set(x, y, z); parent.add(g); r[name] = g; return g; };
   const mesh = (g, m, parent) => { const x = new THREE.Mesh(g, m); x.castShadow = true; x.receiveShadow = true; parent.add(x); return x; };
   const r = {};
@@ -31,15 +31,15 @@ export function makeBody(mat, o = {}) {
   r.chest = J('chest', r.spine, 0, 0, 0);
   r.torso = mesh(torso, M('torso'), r.chest);
   const pec = new THREE.SphereGeometry(0.105, 14, 10); pec.scale(1.1 * bulk, 0.75, 0.55);
-  for (const s of [-1, 1]) { const p = mesh(pec, M('torso'), r.chest); p.position.set(s * 0.085 * bulk, 0.33, 0.085); }
-  const ab = new THREE.SphereGeometry(0.12, 12, 10); ab.scale(1.05 * bulk, 1.25, 0.5); mesh(ab, M('torso'), r.chest).position.set(0, 0.12, 0.07);
-  for (const s of [-1, 1]) { const tr = new THREE.SphereGeometry(0.08, 10, 8); tr.scale(1.3, 0.6, 0.9); const t = mesh(tr, M('torso'), r.chest); t.position.set(s * 0.12 * bulk, 0.44, -0.02); t.rotation.z = s * 0.4; }
+  for (const s of [-1, 1]) { const p = mesh(pec, M('pec', 'torso'), r.chest); p.position.set(s * 0.085 * bulk, 0.33, 0.085); }
+  const ab = new THREE.SphereGeometry(0.12, 12, 10); ab.scale(1.05 * bulk, 1.25, 0.5); mesh(ab, M('pec', 'torso'), r.chest).position.set(0, 0.12, 0.07);
+  for (const s of [-1, 1]) { const tr = new THREE.SphereGeometry(0.08, 10, 8); tr.scale(1.3, 0.6, 0.9); const t = mesh(tr, M('pec', 'torso'), r.chest); t.position.set(s * 0.12 * bulk, 0.44, -0.02); t.rotation.z = s * 0.4; }
   r.neck = J('neck', r.chest, 0, 0.47, 0);
   mesh(new THREE.CylinderGeometry(0.052, 0.062, 0.1, 12), M('neck'), r.neck).position.y = 0.04;
   r.head = J('head', r.neck, 0, 0.09, 0.01);
   const hg = new THREE.SphereGeometry(0.105, 22, 16); hg.scale(0.9, 1.12, 1.02);
   r.skull = mesh(hg, M('head'), r.head); r.skull.position.y = 0.1;
-  const jaw = new THREE.SphereGeometry(0.075, 14, 10); jaw.scale(1, 0.8, 1.05); mesh(jaw, M('head'), r.head).position.set(0, 0.04, 0.025);
+  const jaw = new THREE.SphereGeometry(0.075, 14, 10); jaw.scale(1, 0.8, 1.05); r.jaw = mesh(jaw, M('jaw', 'head'), r.head); r.jaw.position.set(0, 0.04, 0.025);
   for (const s of [-1, 1]) {
     const side = s < 0 ? 'L' : 'R';
     const sh = J('shoulder' + side, r.chest, s * 0.2 * bulk, 0.42, -0.01);
@@ -163,6 +163,13 @@ export function pose(r, s, dt) {
       p.thighL[0] = -1.4; p.shinL[0] = 2.2; p.thighR[0] = 0.4; p.shinR[0] = 1.9; p.spine[0] = 0.6; p.armR[0] = 0.2; p.armR[2] = 0.3; p.armL[0] = -0.2; p.armL[2] = -0.9; p.foreL[0] = -0.4; p.lift = -0.45; p.head[0] = -0.4;
       break;
     }
+    case 'lotus': { // lévitation immobile (Strange) : jambes croisées, mains ouvertes à hauteur du ventre
+      const tt = s.time || 0;
+      p.thighL[0] = p.thighR[0] = -1.45; p.thighL[2] = 0.75; p.thighR[2] = -0.75; p.shinL[0] = p.shinR[0] = 2.3; p.footL[2] = -0.4; p.footR[2] = 0.4;
+      p.armL[0] = p.armR[0] = -0.45; p.armL[2] = -0.35; p.armR[2] = 0.35; p.foreL[0] = p.foreR[0] = -1.3; p.handL[0] = p.handR[0] = 0.4;
+      p.spine[0] = -0.05 + Math.sin(tt * 1.2) * 0.02; p.head[0] = 0.05; p.lift = Math.sin(tt * 1.6) * 0.05;
+      break;
+    }
     case 'sit': {
       p.thighL[0] = p.thighR[0] = -1.4; p.shinL[0] = p.shinR[0] = 1.3; p.armL[0] = p.armR[0] = -0.9; p.foreL[0] = p.foreR[0] = -0.5; p.lift = -0.42;
       break;
@@ -172,6 +179,8 @@ export function pose(r, s, dt) {
     }
   }
   if (s.lean) { p.spine[2] = -s.lean * 0.5; p.head[2] = s.lean * 0.3; }
+  // décalages propres à un héros (posture voûtée de Hulk, garde de Cap...) : { articulation: [x, y, z] }, lift en plus
+  if (s.adj) for (const j in s.adj) { const a = s.adj[j]; if (j === 'lift') p.lift += a; else if (p[j]) { p[j][0] += a[0] || 0; p[j][1] += a[1] || 0; p[j][2] += a[2] || 0; } }
   // gestes par-dessus la pose : coups, visée d'une main (rayons, toile)
   const arm = (side, g) => { if (!g) return; const A = p['arm' + side], F = p['fore' + side]; A[0] = A[0] * (1 - g) + -1.55 * g; A[2] = A[2] * (1 - g) + (side === 'L' ? 0.1 : -0.1) * g; F[0] *= 1 - g; p['hand' + side][0] = p['hand' + side][0] * (1 - g) + -1.2 * g * (s.palm ? 1 : 0); };
   arm('R', s.aimR); arm('L', s.aimL);
@@ -190,9 +199,44 @@ export function pose(r, s, dt) {
 
 // matériaux courants
 export const mats = {
-  suit: (c, o = {}) => new THREE.MeshPhysicalMaterial({ color: c, roughness: o.r ?? 0.55, metalness: o.m ?? 0.05, clearcoat: o.cc ?? 0.2, clearcoatRoughness: 0.5, map: o.map || null, sheen: o.sheen ?? 0.15, sheenColor: new THREE.Color(o.sheenColor ?? c).multiplyScalar(0.5) }),
-  metal: (c, o = {}) => new THREE.MeshPhysicalMaterial({ color: c, roughness: o.r ?? 0.28, metalness: 0.95, clearcoat: o.cc ?? 0.8, clearcoatRoughness: 0.15 }),
+  suit: (c, o = {}) => new THREE.MeshPhysicalMaterial({ color: c, roughness: o.r ?? 0.55, metalness: o.m ?? 0.05, clearcoat: o.cc ?? 0.2, clearcoatRoughness: 0.5, map: o.map || null, bumpMap: o.bump || null, bumpScale: o.bumpScale ?? 1.5, sheen: o.sheen ?? 0.15, sheenColor: new THREE.Color(o.sheenColor ?? c).multiplyScalar(0.5) }),
+  metal: (c, o = {}) => new THREE.MeshPhysicalMaterial({ color: c, roughness: o.r ?? 0.28, metalness: 0.95, clearcoat: o.cc ?? 0.8, clearcoatRoughness: 0.15, map: o.map || null, bumpMap: o.bump || null, bumpScale: o.bumpScale ?? 1.5 }),
   glow: (c, i = 3) => { const m = new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: i, roughness: 0.3 }); m.userData.noLod = true; return m; },
   skin: (c = 0xd6a684) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.65 }),
   cloth: (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: o.r ?? 0.85, side: o.side ?? THREE.FrontSide }),
 };
+
+/* Textures dessinées (2026-12-14) : une paire couleur + relief (bumpMap) tirée du même dessin. draw(g, W, H, bump) peint
+   la couleur (bump = false) puis le relief en gris (bump = true : clair = en relief). UV des membres (LatheGeometry) :
+   u = tour du membre (u = 0 devant ; buste retourné : u = 0,5 devant), v = le long du membre. */
+export function paintTex(W, H, draw, rep = [1, 1]) {
+  const mk = (bump) => {
+    const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+    if (bump) { g.fillStyle = '#808080'; g.fillRect(0, 0, W, H); }
+    draw(g, W, H, bump);
+    const t = new THREE.CanvasTexture(c); if (!bump) t.colorSpace = THREE.SRGBColorSpace;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep[0], rep[1]); t.anisotropy = 4; t.userData.noLod = true; return t;
+  };
+  return { map: mk(false), bump: mk(true) };
+}
+// petit motif de tissu technique (losanges en relief) : costumes de Superman et Batman
+export function weaveTex(base, line, n = 24, rep = [1, 1]) {
+  return paintTex(256, 256, (g, W, H, bump) => {
+    if (!bump) { g.fillStyle = base; g.fillRect(0, 0, W, H); }
+    g.strokeStyle = bump ? '#b0b0b0' : line; g.lineWidth = bump ? 2 : 1.2; const s = W / n;
+    for (let i = -n; i <= n * 2; i++) { g.beginPath(); g.moveTo(i * s, 0); g.lineTo(i * s + H, H); g.moveTo(i * s, 0); g.lineTo(i * s - H, H); g.stroke(); }
+  }, rep);
+}
+// traits du visage pour une tête nue (oreilles, nez, arcades, sourcils)
+export function face(r, skin, brow = 0x241a14) {
+  const out = [], add = (g, m, x, y, z) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); o.castShadow = true; r.head.add(o); out.push(o); return o; };
+  const nose = new THREE.ConeGeometry(0.016, 0.045, 8); nose.rotateX(Math.PI / 2 + 0.35); add(nose, skin, 0, 0.1, 0.112);
+  const browM = new THREE.MeshStandardMaterial({ color: brow, roughness: 0.9 });
+  for (const s of [-1, 1]) {
+    const ear = new THREE.SphereGeometry(0.024, 10, 8); ear.scale(0.45, 1, 0.8); add(ear, skin, s * 0.094, 0.105, 0.0);
+    const ridge = new THREE.SphereGeometry(0.03, 10, 6); ridge.scale(1.2, 0.35, 0.5); add(ridge, skin, s * 0.036, 0.142, 0.095);
+    const b = add(new THREE.BoxGeometry(0.034, 0.007, 0.008), browM, s * 0.036, 0.15, 0.106); b.rotation.z = s * -0.12;
+    add(new THREE.SphereGeometry(0.009, 8, 6), new THREE.MeshStandardMaterial({ color: 0x1a2230, roughness: 0.2 }), s * 0.035, 0.127, 0.1);
+  }
+  return out;
+}

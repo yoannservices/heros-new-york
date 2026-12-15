@@ -3,7 +3,7 @@
    batarang (1), bombe fumigène (2), contre-attaque (3), vision de détective (F), Batmobile et Batmoto (B, B deux fois). */
 import * as THREE from 'three';
 import { Hero, GRAV } from './Hero.js';
-import { makeBody, mats } from './body.js';
+import { makeBody, mats, weaveTex, paintTex } from './body.js';
 import { V, clamp, damp, dampA, canvas } from '../core/util.js';
 import { Vehicle } from '../vehicles/vehicle.js';
 import { Cape } from './cape.js';
@@ -12,26 +12,61 @@ const t1 = V(), t2 = V(), t3 = V();
 
 export class Batman extends Hero {
   build() {
-    const suit = mats.suit(0x4a4e55, { r: 0.65, sheen: 0.4 }), black = mats.suit(0x15161a, { r: 0.45, cc: 0.4 }), gold = mats.metal(0xb8902e, { r: 0.35 });
-    const zone = { torso: suit, head: black, hips: black, thigh: suit, shin: black, foot: black, shoulder: suit, arm: suit, fore: black, hand: black, neck: black };
+    // armure souple (2026-12-14) : tissu tressé gris en relief, plaques du buste (abdominaux, pectoraux), capuche à arcades,
+    // emblème en relief, ceinture à capsules, ailerons des gants, genouillères et épaulières
+    const wv = weaveTex('#4a4e55', 'rgba(10,12,16,.6)', 34, [2, 2]);
+    const suit = mats.suit(0xffffff, { map: wv.map, bump: wv.bump, bumpScale: 1.2, r: 0.62, sheen: 0.4 }), black = mats.suit(0x15161a, { r: 0.42, cc: 0.45 }), gold = mats.metal(0xb8902e, { r: 0.35 });
+    const tt = paintTex(512, 256, (g, W, H, bump) => { // u = 0,5 devant ; v = 0 en bas
+      if (!bump) { g.fillStyle = '#4a4e55'; g.fillRect(0, 0, W, H); }
+      g.strokeStyle = bump ? '#bdbdbd' : 'rgba(10,12,16,.55)'; g.lineWidth = bump ? 2 : 1.2; const s = W / 68;
+      for (let i = -68; i <= 136; i++) { g.beginPath(); g.moveTo(i * s, 0); g.lineTo(i * s + H, H); g.moveTo(i * s, 0); g.lineTo(i * s - H, H); g.stroke(); }
+      const line = (pts, w) => { g.lineWidth = w; g.beginPath(); pts.forEach(([x, y], k) => (k ? g.lineTo(x * W, y * H) : g.moveTo(x * W, y * H))); g.stroke(); };
+      g.strokeStyle = bump ? '#202020' : 'rgba(6,7,9,.9)'; // rainures (creux)
+      line([[0.5, 0.95], [0.5, 0.45]], bump ? 6 : 3); // ligne blanche
+      for (const y of [0.62, 0.74, 0.86]) line([[0.42, y], [0.58, y]], bump ? 5 : 2.5); // abdominaux
+      line([[0.36, 0.45], [0.5, 0.52], [0.64, 0.45]], bump ? 6 : 3); // bas des pectoraux
+      for (const c of [0.27, 0.73]) line([[c, 0], [c, 1]], bump ? 5 : 2.5);
+      line([[0, 0.3], [0.2, 0.36]], bump ? 5 : 2.5); line([[1, 0.3], [0.8, 0.36]], bump ? 5 : 2.5); // omoplates
+    });
+    const torso = mats.suit(0xffffff, { map: tt.map, bump: tt.bump, bumpScale: 2, r: 0.6, sheen: 0.4 });
+    const zone = { torso, pec: suit, head: black, jaw: mats.skin(0xd2a07e), hips: black, thigh: suit, shin: black, foot: black, shoulder: suit, arm: suit, fore: black, hand: black, neck: black };
     const r = makeBody((z) => zone[z], { bulk: 1.06 });
-    // capuche : oreilles, bas du visage visible
-    for (const s of [-1, 1]) { const e = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.1, 6), black); e.position.set(s * 0.055, 0.22, -0.005); e.rotation.z = s * -0.08; r.head.add(e); }
-    const jaw = new THREE.Mesh(new THREE.SphereGeometry(0.07, 14, 10, -1.1, 2.2, 1.7, 1.0), mats.skin(0xd2a07e)); jaw.position.set(0, 0.09, 0.035); r.head.add(jaw);
-    for (const s of [-1, 1]) { const ey = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.008, 0.01), mats.glow(0xe8f0ff, 0.6)); ey.position.set(s * 0.034, 0.125, 0.098); ey.rotation.z = s * 0.15; r.head.add(ey); }
-    // chauve-souris sur la poitrine, ceinture, ailerons des gants
-    const bc = canvas(256, 128), g = bc.getContext('2d'); g.fillStyle = '#000'; g.beginPath();
-    [[128, 40], [150, 18], [146, 46], [200, 30], [250, 54], [212, 64], [190, 100], [164, 82], [128, 112], [92, 82], [66, 100], [44, 64], [6, 54], [56, 30], [110, 46], [106, 18]].forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); g.fill();
-    const bt = new THREE.CanvasTexture(bc); bt.colorSpace = THREE.SRGBColorSpace;
-    const bat = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.1), new THREE.MeshStandardMaterial({ map: bt, transparent: true, roughness: 0.5 })); bat.position.set(0, 0.35, 0.144); r.chest.add(bat);
-    const belt = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.022, 6, 24), gold); belt.rotation.x = Math.PI / 2; belt.scale.set(1.25, 0.85, 1); belt.position.y = 0.13; r.hips.add(belt);
-    for (let i = 0; i < 6; i++) { const a = -1 + i * 0.4, p = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.045, 0.03), gold); p.position.set(Math.sin(a) * 0.19, 0.13, Math.cos(a) * 0.13); p.rotation.y = a; r.hips.add(p); }
-    for (const side of ['L', 'R']) for (let i = 0; i < 3; i++) { const f = new THREE.Mesh(new THREE.ConeGeometry(0.012, 0.05, 4), black); f.position.set(side === 'L' ? -0.04 : 0.04, -0.1 - i * 0.04, 0); f.rotation.z = side === 'L' ? 1.2 : -1.2; r['fore' + side].add(f); }
+    const add = (parent, g, m, x, y, z) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); o.castShadow = true; parent.add(o); return o; };
+    // capuche : oreilles hautes et fines, arcades, nez de la capuche, bas du visage visible (bouche, menton)
+    for (const s of [-1, 1]) {
+      const e = new THREE.ConeGeometry(0.02, 0.13, 6); e.scale(1, 1, 0.6); add(r.head, e, black, s * 0.058, 0.235, -0.008).rotation.z = s * -0.1;
+      add(r.head, new THREE.BoxGeometry(0.05, 0.016, 0.03), black, s * 0.034, 0.148, 0.094).rotation.set(0.25, s * 0.3, s * 0.28); // arcade
+      const ey = add(r.head, new THREE.BoxGeometry(0.03, 0.008, 0.01), mats.glow(0xe8f0ff, 0.6), s * 0.034, 0.128, 0.104); ey.rotation.z = s * 0.15;
+    }
+    const nose = new THREE.ConeGeometry(0.018, 0.05, 4); nose.rotateX(Math.PI / 2 + 0.4); add(r.head, nose, black, 0, 0.1, 0.11);
+    add(r.head, new THREE.BoxGeometry(0.03, 0.004, 0.006), new THREE.MeshStandardMaterial({ color: 0x6a3a30 }), 0, 0.045, 0.106); // bouche
+    // emblème : chauve-souris extrudée sur la poitrine
+    const bs = new THREE.Shape(); [[0, 0.03], [0.022, 0.058], [0.018, 0.024], [0.07, 0.044], [0.12, 0.016], [0.082, 0.006], [0.06, -0.03], [0.036, -0.012], [0, -0.06], [-0.036, -0.012], [-0.06, -0.03], [-0.082, 0.006], [-0.12, 0.016], [-0.07, 0.044], [-0.018, 0.024], [-0.022, 0.058]].forEach(([x, y], i) => (i ? bs.lineTo(x * 0.85, y * 0.85) : bs.moveTo(x * 0.85, y * 0.85))); bs.closePath();
+    const bat = add(r.chest, new THREE.ExtrudeGeometry(bs, { depth: 0.004, bevelEnabled: true, bevelThickness: 0.002, bevelSize: 0.002, bevelSegments: 1 }), new THREE.MeshPhysicalMaterial({ color: 0x08080a, roughness: 0.3, clearcoat: 1 }), 0, 0.355, 0.158); bat.rotation.x = -0.18;
+    // ceinture : sangle, boucle, capsules
+    const belt = add(r.hips, new THREE.TorusGeometry(0.15, 0.02, 8, 32), gold, 0, 0.13, 0); belt.rotation.x = Math.PI / 2; belt.scale.set(1.27, 0.87, 1.3);
+    add(r.hips, new THREE.BoxGeometry(0.06, 0.045, 0.02), gold, 0, 0.13, 0.135);
+    for (let i = 0; i < 8; i++) { if (i === 3 || i === 4) continue; const a = -1.4 + i * 0.4; const c = add(r.hips, new THREE.CylinderGeometry(0.016, 0.016, 0.05, 10), gold, Math.sin(a) * 0.195, 0.125, Math.cos(a) * 0.135); c.rotation.y = a; }
+    // gants : trois ailerons tranchants ; genouillères, épaulières, semelles
+    for (const side of ['L', 'R']) {
+      const sx = side === 'L' ? -1 : 1;
+      for (let i = 0; i < 3; i++) { const fg = new THREE.ConeGeometry(0.014, 0.07, 3); fg.scale(1, 1, 0.3); const f = add(r['fore' + side], fg, black, sx * 0.048, -0.1 - i * 0.045, -0.005); f.rotation.z = sx * -1.15; }
+      const knee = new THREE.SphereGeometry(0.05, 12, 8, 0, Math.PI * 2, 0, 1.3); knee.scale(1, 0.7, 0.7); add(r['shin' + side], knee, black, 0, 0, 0.035).rotation.x = 1.3;
+      const pad = new THREE.SphereGeometry(0.085, 14, 10, 0, Math.PI * 2, 0, 1.2); pad.scale(1.1, 0.8, 1.05); add(r['sh' + side], pad, black, 0, 0.02, 0);
+      add(r['foot' + side], new THREE.BoxGeometry(0.1, 0.014, 0.26), mats.cloth(0x0a0a0c), 0, -0.084, 0.052);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.058, 0.008, 6, 18), black); ring.rotation.x = Math.PI / 2; ring.position.y = -0.3; r['shin' + side].add(ring);
+    }
     return r;
   }
   constructor(G, def) {
     super(G, def);
-    this.capeObj = new Cape(G, 0x111215);
+    // cape : bas découpé en festons (ailes de chauve-souris), plis verticaux en relief
+    const cv = paintTex(256, 256, (g, W, H, bump) => {
+      if (bump) { for (let x = 0; x < W; x += 4) { const v = 128 + Math.sin(x / W * Math.PI * 10) * 60 | 0; g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(x, 0, 4, H); } return; }
+      g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.fillStyle = '#000';
+      for (let k = 0; k < 5; k++) { const cx = (k + 0.5) * W / 5; g.beginPath(); g.ellipse(cx, H + 6, W / 10, H * 0.14, 0, 0, Math.PI * 2); g.fill(); }
+    });
+    this.capeObj = new Cape(G, 0x111215, { alpha: cv.map, bump: cv.bump, rough: 0.6, width: 0.52, w: 1.1 });
     this.st = 'ground'; this.cdRang = 0; this.cdSmoke = 0; this.cdCounter = 0; this.detective = false; this.grapT = 0; this.rangs = []; this.vehicle = null; this.lastB = -9;
     this.vehicles = { car: new Vehicle(G, 'batmobile'), bike: new Vehicle(G, 'batmoto') };
   }
@@ -103,7 +138,7 @@ export class Batman extends Hero {
     this.animate(dt, { mode: hs > 0.5 ? 'run' : 'idle' });
   }
   st_air(dt, I) {
-    const w = this.wish(I); this.vel.x += w.x * 8 * dt; this.vel.z += w.z * 8 * dt;
+    this.airSteer(I, 8, dt);
     if (I.down.jump && this.vel.y < 2 && !this.ground) { this.st = 'glide'; this.gs = Math.max(14, Math.hypot(this.vel.x, this.vel.z)); this.G.audio.play('whoosh'); }
     this.integrate(dt);
     if (this.ground) this.st = 'ground';
@@ -135,7 +170,7 @@ export class Batman extends Hero {
   }
   st_grapple(dt, I) {
     const G = this.G; this.grapT += dt; const d = t1.subVectors(this.grapTo, this.pos), L = d.length();
-    G.fx.line(t2.setFromMatrixPosition(this.rig.handR.matrixWorld), this.grapTo, [0.25, 0.25, 0.28]);
+    G.fx.line(this.wpos(this.rig.handR, t2), this.grapTo, [0.25, 0.25, 0.28]);
     if (L < 1.6 || this.grapT > 4) { // arrivée : on se hisse sur le toit, Espace = propulsion en vol plané
       this.pos.copy(this.grapTo); this.pos.y += 0.1; this.vel.set(0, 6, 0); this.pos.addScaledVector(t2.set(d.x, 0, d.z).normalize(), 1.2);
       if (I.down.jump) { this.vel.copy(t2.set(Math.sin(this.yaw), 0, Math.cos(this.yaw)).multiplyScalar(22)).setY(16); this.st = 'glide'; this.gs = 24; G.audio.play('whoosh'); } else this.st = 'air';
@@ -153,14 +188,14 @@ export class Batman extends Hero {
       const c = near[0].center(t1); const d = t2.subVectors(c, this.pos).setY(0); const L = d.length();
       if (L > 2) this.pos.addScaledVector(d.normalize(), L - 1.6); this.yaw = Math.atan2(d.x, d.z);
     }
-    const n = this.melee(26 * (1 + (G.save.heroes.batman?.up.power || 0) * 0.2), 2.4, 10);
+    const n = this.melee(26, 2.4, 10);
     if (n && this.combo % 4 === 0) { G.hud.bigText(`${this.combo} coups`, 0.9); }
     if (this.combo % 3 === 2) this.ps.kick = 0.001;
   }
   batarang() {
     const G = this.G; this.cdRang = 1.2; const o = G.cam.position, d = G.cam.getWorldDirection(t1).clone(), tg = G.combat.pick(o, d, 60, 0.08);
     const m = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.05, 3).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x1a1a1e, metalness: 0.7, roughness: 0.3 }));
-    const p = V().setFromMatrixPosition(this.rig.handR.matrixWorld); m.position.copy(p); G.scene.add(m);
+    const p = this.wpos(this.rig.handR, V()); m.position.copy(p); G.scene.add(m);
     this.rangs.push({ m, p, tg, dir: d, t: 0, back: false }); G.audio.play('whoosh');
   }
   updateRangs(dt) {

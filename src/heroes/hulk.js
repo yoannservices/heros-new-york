@@ -3,21 +3,46 @@
    applaudissement (2 : onde de choc), soulever et lancer une voiture (3), rage (F). */
 import * as THREE from 'three';
 import { Hero, GRAV } from './Hero.js';
-import { makeBody, mats } from './body.js';
+import { makeBody, mats, paintTex, face } from './body.js';
 import { V, clamp, damp, dampA } from '../core/util.js';
 
 const t1 = V(), t2 = V();
+// peau : vert irrégulier, ombres des muscles, veines en relief
+const skinTex = (rep) => paintTex(256, 256, (g, W, H, bump) => {
+  const rnd = (() => { let s = 7; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
+  if (!bump) { g.fillStyle = '#44782f'; g.fillRect(0, 0, W, H); for (let i = 0; i < 60; i++) { const x = rnd() * W, y = rnd() * H, r = 10 + rnd() * 30, gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, rnd() < 0.5 ? 'rgba(30,70,20,.35)' : 'rgba(95,140,60,.15)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); } }
+  g.strokeStyle = bump ? '#d0d0d0' : 'rgba(40,90,40,.55)'; g.lineCap = 'round';
+  for (let i = 0; i < 14; i++) { let x = rnd() * W, y = rnd() * H, a = rnd() * 6.28; g.lineWidth = bump ? 3 : 1.6; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 7; k++) { a += (rnd() - 0.5) * 1.2; x += Math.cos(a) * 9; y += Math.sin(a) * 9; g.lineTo(x, y); } g.stroke(); }
+}, rep);
+// pantalon violet déchiré, effiloché
+const pantsTex = () => paintTex(256, 256, (g, W, H, bump) => {
+  if (!bump) { g.fillStyle = '#4a2a6a'; g.fillRect(0, 0, W, H); g.globalAlpha = 0.25; for (let i = 0; i < 1500; i++) { g.fillStyle = Math.random() < 0.5 ? '#2a1640' : '#6a4a8a'; g.fillRect(Math.random() * W, Math.random() * H, 1, 3); } g.globalAlpha = 1; }
+  g.fillStyle = bump ? '#505050' : 'rgba(20,10,30,.6)'; for (let i = 0; i < 7; i++) { const x = Math.random() * W, y = Math.random() * H; g.beginPath(); g.ellipse(x, y, 6 + Math.random() * 10, 2 + Math.random() * 3, Math.random(), 0, 7); g.fill(); } // accrocs
+}, [2, 2]);
+
 export class Hulk extends Hero {
   build() {
-    const skin = new THREE.MeshPhysicalMaterial({ color: 0x4f8f36, roughness: 0.55, sheen: 0.3, sheenColor: new THREE.Color(0x2a4a20), clearcoat: 0.1 });
-    const pants = mats.cloth(0x4a2a6a), hairM = mats.cloth(0x14140f);
-    const zone = { torso: skin, head: skin, neck: skin, shoulder: skin, arm: skin, fore: skin, hand: skin, hips: pants, thigh: pants, shin: skin, foot: skin };
+    // corps (2026-12-15) : peau marbrée à veines en relief, visage furieux, cheveux en épis, mains et pieds énormes, pantalon déchiré
+    const sk = skinTex([2, 2]), pt = pantsTex();
+    const skin = new THREE.MeshPhysicalMaterial({ color: 0xcfd8c8, map: sk.map, bumpMap: sk.bump, bumpScale: 2.5, roughness: 0.55, sheen: 0.3, sheenColor: new THREE.Color(0x2a4a20), clearcoat: 0.1 });
+    const pants = mats.suit(0xffffff, { map: pt.map, bump: pt.bump, bumpScale: 2, r: 0.85, cc: 0 }), hairM = mats.cloth(0x14140f, { r: 0.6 });
+    const zone = { torso: skin, head: skin, jaw: skin, neck: skin, shoulder: skin, arm: skin, fore: skin, hand: skin, hips: pants, thigh: pants, shin: skin, foot: skin };
     const r = makeBody((z) => zone[z], { bulk: 1.55, scale: 1.42 });
-    const hair = new THREE.Mesh(new THREE.SphereGeometry(0.11, 16, 10, 0, Math.PI * 2, 0, 1.5), hairM); hair.position.y = 0.12; hair.scale.set(1, 1.05, 1.1); r.head.add(hair);
-    const brow = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.03, 0.04), skin); brow.position.set(0, 0.14, 0.09); r.head.add(brow);
+    const f = face(r, skin, 0x14140f); f[3].rotation.z = -0.4; f[7].rotation.z = 0.4; // sourcils froncés (face() : 3 et 7 = sourcils)
+    for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2, sp = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.08, 5), hairM); sp.position.set(Math.cos(a) * 0.07, 0.19 + Math.random() * 0.02, Math.sin(a) * 0.07 - 0.01); sp.rotation.set(Math.sin(a) * 0.6 - 0.2, 0, -Math.cos(a) * 0.6); r.head.add(sp); } // épis
+    const hair = new THREE.Mesh(new THREE.SphereGeometry(0.11, 16, 10, 0, Math.PI * 2, 0, 1.4), hairM); hair.position.y = 0.12; hair.scale.set(1, 1.05, 1.1); r.head.add(hair);
+    const brow = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 6), skin); brow.scale.set(1.5, 0.38, 0.6); brow.position.set(0, 0.152, 0.085); r.head.add(brow);
+    const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.022, 0.01), mats.cloth(0x1a0a08)); mouth.position.set(0, 0.06, 0.1); r.head.add(mouth); // bouche serrée, dents
+    const teeth = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.006, 0.006), mats.cloth(0xd8d0b8, { r: 0.4 })); teeth.position.set(0, 0.063, 0.104); r.head.add(teeth);
+    this.eyeM = new THREE.MeshBasicMaterial({ color: 0x9cff70, transparent: true, opacity: 0 }); // yeux qui brillent pendant la rage
+    for (const s of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.012, 8, 6), this.eyeM); e.position.set(s * 0.035, 0.128, 0.104); r.head.add(e); }
+    for (const m of [r.handL, r.handR]) m.scale.setScalar(1.3);
     for (const s of [-1, 1]) { const m = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 10), skin); m.scale.set(1.2, 0.8, 1); m.position.set(s * 0.1, 0.46, -0.04); r.chest.add(m); } // trapèzes énormes
-    // pantalon déchiré : franges
-    for (const side of ['L', 'R']) for (let i = 0; i < 6; i++) { const f = new THREE.Mesh(new THREE.ConeGeometry(0.025, 0.08, 4), pants); const a = i / 6 * Math.PI * 2; f.position.set(Math.cos(a) * 0.06, -0.42, Math.sin(a) * 0.06); f.rotation.x = Math.PI; r['thigh' + side].add(f); }
+    for (const side of ['L', 'R']) {
+      for (let i = 0; i < 8; i++) { const fr = new THREE.Mesh(new THREE.ConeGeometry(0.028, 0.09 + Math.random() * 0.05, 4), pants); const a = i / 8 * Math.PI * 2; fr.position.set(Math.cos(a) * 0.065, -0.42, Math.sin(a) * 0.065); fr.rotation.set(Math.PI + (Math.random() - 0.5) * 0.4, 0, (Math.random() - 0.5) * 0.4); r['thigh' + side].add(fr); } // ourlet effiloché
+      for (let k = 0; k < 4; k++) { const toe = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 6), skin); toe.position.set(-0.03 + k * 0.02, -0.07, 0.205); r['foot' + side].add(toe); } // orteils
+    }
+    const rope = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.014, 6, 28), mats.cloth(0x4a3a24)); rope.rotation.x = Math.PI / 2; rope.scale.set(1.3, 0.9, 1); rope.position.y = 0.17; r.hips.add(rope);
     return r;
   }
   constructor(G, def) { super(G, def); this.r = 0.75; this.h = 2.6; this.armor = 0.35; this.charge = 0; this.rage = 0; this.cdPound = 0; this.cdClap = 0; this.st = 'ground'; }
@@ -29,13 +54,14 @@ export class Hulk extends Hero {
   hud() { const sp = this.vel.length(); return { speed: sp, speedLines: clamp((sp - 25) / 40, 0, 0.7), status: this.st === 'wall' ? 'Escalade' : this.charge > 0 ? `Saut ${Math.round(this.charge / 1.2 * 100)} %` : this.rage > 0 ? 'Rage' : '', cross: this.G.rig.fp ? 'dot' : '' }; }
   camInfo() { const sp = this.vel.length(); return { dist: 6.5 + clamp(sp / 25, 0, 4), height: 2.6, fovAdd: clamp((sp - 15) * 0.4, 0, 18), shoulder: 0.8, follow: 14 }; }
   eye(out) { return out.copy(this.pos).setY(this.pos.y + 2.45); }
-  pow() { return (1 + (this.G.save.heroes.hulk?.up.power || 0) * 0.2) * (this.rage > 0 ? 2 : 1); }
+  pow() { return 1 * (this.rage > 0 ? 2 : 1); }
   update(dt, I) {
     const G = this.G; this.t += dt; this.heal(dt * 1.5);
     this.cdPound = Math.max(0, this.cdPound - dt); this.cdClap = Math.max(0, this.cdClap - dt);
-    if (this.rage > 0) { this.rage -= dt; this.speedMul = 1.3; this.armor = 0.6; if (Math.random() < 0.3) G.fx.sparks(t1.copy(this.pos).setY(this.pos.y + 1.5), 1, [0.4, 1, 0.3], 3, 0.3, 0.2); if (this.rage <= 0) { this.speedMul = 1; this.armor = 0.35; this.rageCd = 15; } }
+    if (this.rage > 0) { this.rage -= dt; this.speedMul = 1.3; this.armor = 0.6; for (let i = 0; i < 2; i++) { const a = Math.random() * 6.28, h = Math.random() * 2.6; G.fx.add.emit(this.pos.x + Math.cos(a) * 0.9, this.pos.y + h, this.pos.z + Math.sin(a) * 0.9, 0, 1.5 + Math.random() * 2, 0, 0.6, 0.3, 0.05, 0.45, 1, 0.3, 0.7, 0, 0); } /* aura verte qui monte */ if (this.rage <= 0) { this.speedMul = 1; this.armor = 0.35; this.rageCd = 15; } }
     this.rageCd = Math.max(0, (this.rageCd || 0) - dt);
-    if (I.hit.special && this.rage <= 0 && !this.rageCd) { this.rage = 8; G.audio.play('smash'); G.hud.bigText('Rage'); G.rig.shake(0.8); }
+    if (I.hit.special && this.rage <= 0 && !this.rageCd) { this.rage = 8; this.roarT = 1.1; G.audio.play('smash'); G.hud.bigText('Rage'); G.rig.shake(0.8); G.fx.ring(this.pos, 14, 0.7, [0.5, 1, 0.4]); G.fx.ring(t1.copy(this.pos).setY(this.pos.y + 2.2), 6, 0.5, [0.6, 1, 0.5], t2.set(Math.sin(this.yaw), 0, Math.cos(this.yaw)).clone()); G.world.react?.(this.pos, 6, 12, this); }
+    this.eyeM.opacity = this.rage > 0 ? 0.9 : 0; this.roarT = Math.max(0, (this.roarT || 0) - dt);
     if (I.hit.p3) { if (this.held) this.throwCar(55); else if (!this.grabCar(7)) G.hud.toast('Aucune voiture à portée'); }
     if (I.hit.attack) { if (this.held) this.throwCar(55); else this.smash(); }
     if (I.hit.p1 && !this.cdPound && this.ground) this.pound();
@@ -55,10 +81,13 @@ export class Hulk extends Hero {
     this.integrate(dt);
     if (!this.ground && this.st === 'ground') this.st = 'air';
     if (this.wall.b && I.ay > 0 && this.wall.b.tag !== 'tree' && this.wall.b.maxy - this.pos.y > 3) { this.toWall(); return; }
-    this.animate(dt, { mode: this.charge > 0 ? 'land' : hs > 0.6 ? 'run' : 'idle', cadence: 1.6 + hs * 0.7 });
+    // posture voûtée, bras écartés et lourds ; rugissement au déclenchement de la rage (bras ouverts, tête en arrière)
+    const adj = this.roarT > 0 ? { armL: [-0.7, 0, -1.2], armR: [-0.7, 0, 1.2], foreL: [-1.3, 0, 0], foreR: [-1.3, 0, 0], head: [-0.6, 0, 0], spine: [-0.25, 0, 0], chest: [-0.15, 0, 0] }
+      : { spine: [0.28, 0, 0], head: [-0.32, 0, 0], armL: [0.1, 0, -0.22], armR: [0.1, 0, 0.22], foreL: [-0.25, 0, 0], foreR: [-0.25, 0, 0], thighL: [-0.1, 0, 0.08], thighR: [-0.1, 0, -0.08], shinL: [0.15, 0, 0], shinR: [0.15, 0, 0], lift: -0.05 };
+    this.animate(dt, { mode: this.charge > 0 ? 'land' : hs > 0.6 ? 'run' : 'idle', cadence: 1.6 + hs * 0.7, adj });
   }
   st_air(dt, I) {
-    const w = this.wish(I); this.vel.x += w.x * 6 * dt; this.vel.z += w.z * 6 * dt;
+    this.airSteer(I, 6, dt);
     const hs = Math.hypot(this.vel.x, this.vel.z); if (hs > 1) this.yaw = dampA(this.yaw, Math.atan2(this.vel.x, this.vel.z), 4, dt);
     this.integrate(dt, GRAV * 0.85);
     if (this.wall.b && this.wall.b.tag !== 'tree' && this.wall.b.maxy - this.pos.y > 3) { this.toWall(); return; }
@@ -67,7 +96,7 @@ export class Hulk extends Hero {
   }
   onLand(v) { // atterrissage : fissure, onde, tout vole
     if (v < 14) return; const G = this.G, k = clamp(v / 40, 0.4, 1.6);
-    G.fx.ring(this.pos, 10 * k + 4, 0.6, [0.8, 0.75, 0.6]); G_dust(this, 24 * k); G.fx.debris(this.pos, Math.round(18 * k), [0.45, 0.43, 0.4], 12 * k, 0.6);
+    G.fx.ring(this.pos, 10 * k + 4, 0.6, [0.8, 0.75, 0.6]); G.fx.crack(this.pos, 3 + 3 * k); G_dust(this, 24 * k); G.fx.debris(this.pos, Math.round(18 * k), [0.45, 0.43, 0.4], 12 * k, 0.6);
     G.audio.play('smash'); G.rig.shake(Math.min(1.5, k)); this.landT = 0.5;
     G.combat.hit(t1.copy(this.pos).setY(this.pos.y + 1), 6 * k + 2, 50 * k * this.pow(), V(0, 14 * k, 0), this, 'explosion'); G.world.react?.(this.pos, 7 * k + 2, 25 * k, this);
   }
@@ -85,12 +114,12 @@ export class Hulk extends Hero {
     this.animate(dt, { mode: 'crawl', cadence: (I.ay || I.ax) ? 3 : 0.5 });
     this.root.position.addScaledVector(n, -0.2);
   }
-  smash() { const G = this.G, n = this.melee(70 * this.pow(), 3.2, 30); G.world.react?.(t1.copy(this.pos).add(t2.set(Math.sin(this.yaw), 1, Math.cos(this.yaw)).multiplyScalar(2.5)), 2.5, 35, this); if (n) G.rig.shake(0.5); }
+  smash() { const G = this.G, n = this.melee(70 * this.pow(), 3.2, 30); const hp = t2.copy(this.pos).add(t1.set(Math.sin(this.yaw) * 2, 1.6, Math.cos(this.yaw) * 2)); if (n) { G.fx.ring(hp, 3, 0.25, [1, 0.95, 0.8], t1.set(Math.sin(this.yaw), 0, Math.cos(this.yaw)).clone()); G.fx.dust(hp, 4, 6, 1.5); } G.world.react?.(t1.copy(this.pos).add(t2.set(Math.sin(this.yaw), 1, Math.cos(this.yaw)).multiplyScalar(2.5)), 2.5, 35, this); if (n) G.rig.shake(0.5); }
   pound() { const G = this.G; this.cdPound = 4; this.landT = 0.5; this.onLand(42); G.fx.ring(this.pos, 16, 0.7, [1, 0.8, 0.5]); }
   clap() { // onde en cône devant
     const G = this.G; this.cdClap = 5; G.audio.play('boom', 0.8); G.rig.shake(0.7); this.punchT = 0.001;
     const f = t1.set(Math.sin(this.yaw), 0, Math.cos(this.yaw)), at = t2.copy(this.pos).addScaledVector(f, 8).setY(this.pos.y + 1.5);
-    G.fx.ring(at, 12, 0.5, [0.9, 0.95, 1]); for (let i = 0; i < 40; i++) G.fx.smoke.emit(at.x, at.y, at.z, f.x * 20 + (Math.random() - 0.5) * 10, (Math.random() - 0.5) * 6, f.z * 20 + (Math.random() - 0.5) * 10, 0.8, 1, 4, 0.8, 0.85, 0.9, 0.4, 0, 2);
+    G.fx.ring(at, 12, 0.5, [0.9, 0.95, 1], f.clone()); G.fx.ring(V().copy(this.pos).setY(this.pos.y + 1.6).addScaledVector(f, 2), 4, 0.3, [1, 1, 1], f.clone()); G.fx.ring(at, 12, 0.5, [0.9, 0.95, 1]); for (let i = 0; i < 40; i++) G.fx.smoke.emit(at.x, at.y, at.z, f.x * 20 + (Math.random() - 0.5) * 10, (Math.random() - 0.5) * 6, f.z * 20 + (Math.random() - 0.5) * 10, 0.8, 1, 4, 0.8, 0.85, 0.9, 0.4, 0, 2);
     G.combat.hit(at, 9, 45 * this.pow(), f.clone().multiplyScalar(30).setY(8), this, 'wind'); G.world.react?.(at, 10, 35, this);
   }
 }

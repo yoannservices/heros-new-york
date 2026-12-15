@@ -1,5 +1,5 @@
 /* QG volant au-dessus de Midtown : coque profilée, pont d'envol marqué, tour de commandement éclairée, quatre turbines
-   lumineuses sous la coque, feux de bord. Trois consoles sur le pont (E) : améliorations, roue des héros, sauvegarde.
+   lumineuses sous la coque, feux de bord. Deux consoles sur le pont (E) : roue des héros, sauvegarde.
    Le pont est solide (boîtes de collision) : on y réapparaît, on s'y pose, on en saute pour plonger sur la ville. */
 import * as THREE from 'three';
 import { HQ } from './layout.js';
@@ -41,7 +41,7 @@ export function buildHQ(G) {
   for (let z = -85; z <= 85; z += 17) for (const s of [-1, 1]) { const l = glowSprite(s > 0 ? 0x30ff70 : 0xff3040, 2.2); l.position.set(s * (W / 2 - 13), 0.6, z); g.add(l); lights.push(l); }
   // consoles du pont
   const consoles = [
-    { key: 'upgrades', label: 'Améliorations', x: -14, z: 20 }, { key: 'heroes', label: 'Héros', x: 0, z: 20 }, { key: 'save', label: 'Sauvegarde', x: 14, z: 20 },
+    { key: 'heroes', label: 'Héros', x: -7, z: 20 }, { key: 'save', label: 'Sauvegarde', x: 7, z: 20 },
   ];
   for (const c of consoles) {
     const p = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 1.1, 1.3, 12), darkM); p.position.set(c.x, 0.65, c.z); g.add(p);

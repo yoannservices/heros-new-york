@@ -6,7 +6,7 @@ import { V, clamp, damp, dampV, dampA } from '../core/util.js';
 const tgt = V(), want = V(), dir = V(), off = V();
 export class Rig {
   constructor(G, cam) {
-    this.G = G; this.cam = cam; this.fp = false; this.shakeA = 0; this.dist = 4.5; this.fov = 72; this.smooth = V(); this.first = true; this.roll = 0;
+    this.G = G; this.cam = cam; this.fp = false; this.shakeA = 0; this.dist = 4.5; this.fov = 72; this.smooth = V(); this.first = true; this.roll = 0; this.tvel = V(); this.lastT = V(); this.colD = 99;
   }
   shake(a) { this.shakeA = Math.min(1.5, this.shakeA + a); }
   update(dt, hero) {
@@ -17,10 +17,14 @@ export class Rig {
     if (info.autoYaw !== undefined && Math.abs(I.dx) < 2) { G.camYaw = dampA(G.camYaw, info.autoYaw, 2.2, dt); G.camPitch = damp(G.camPitch, -0.12, 1.5, dt); } // véhicule : la caméra revient derrière
     // cible : au-dessus du héros, lissée (sinon la caméra tremble aux vitesses folles)
     tgt.copy(hero.pos); tgt.y += info.height;
-    if (this.first) { this.smooth.copy(tgt); this.first = false; }
-    const follow = info.follow ?? 22;
+    if (this.first) { this.smooth.copy(tgt); this.lastT.copy(tgt); this.tvel.set(0, 0, 0); this.first = false; this.colD = 99; }
+    // anticipation : la cible avance de sa vitesse lissée (aucun retard à vitesse constante), puis rattrapage amorti (absorbe les secousses)
+    const follow = info.follow ?? 22, jump = this.lastT.distanceTo(tgt);
+    if (jump > 60) { this.smooth.copy(tgt); this.tvel.set(0, 0, 0); } // téléportation (portail, QG)
+    else { dampV(this.tvel, off.subVectors(tgt, this.lastT).divideScalar(Math.max(dt, 1e-3)), 10, dt); this.smooth.addScaledVector(this.tvel, dt); }
+    this.lastT.copy(tgt);
     dampV(this.smooth, tgt, follow, dt);
-    if (this.smooth.distanceTo(tgt) > 25) this.smooth.copy(tgt);
+    const lag = this.smooth.distanceTo(tgt); if (lag > 12) this.smooth.lerp(tgt, 1 - 12 / lag); // retard borné, sans saut
     const fovT = (G.save.opt.fov || 72) + (info.fovAdd || 0);
     this.fov = damp(this.fov, fovT, 4, dt);
     if (this.fp) {
@@ -35,8 +39,10 @@ export class Rig {
       want.copy(pivot).addScaledVector(dir, -this.dist);
       // collision : on rapproche la caméra si un mur est entre elle et le héros
       const back = V().subVectors(want, pivot), L = back.length(); back.divideScalar(L || 1);
-      const hit = G.world.col.ray(pivot, back, L + 0.4, false);
-      if (hit) want.copy(pivot).addScaledVector(back, Math.max(0.6, hit.t - 0.4));
+      // collision : on rentre tout de suite (pas de mur entre caméra et héros), on ressort en douceur
+      const hit = G.world.col.ray(pivot, back, L + 0.4, false), free = hit ? Math.max(0.6, hit.t - 0.4) : L;
+      this.colD = free < this.colD ? free : damp(this.colD, free, 3, dt);
+      if (this.colD < L) want.copy(pivot).addScaledVector(back, this.colD);
       const fl = G.world.floor(want.x, want.z, want.y) + 0.3; if (want.y < fl) want.y = fl;
       c.position.copy(want);
       c.lookAt(want.clone().add(dir));

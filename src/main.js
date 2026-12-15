@@ -71,7 +71,7 @@ G.start = (cont) => {
   if (!cont || !save.pos) { save.pos = null; }
   const id = save.hero && G.heroes[save.hero] ? save.hero : 'spiderman';
   G.hero = null; G.switchHero(id);
-  if (cont && save.pos) G.hero.pos.set(...save.pos); else respawn();
+  if (cont && save.pos) { G.hero.pos.set(...save.pos); const p = G.hero.pos; if (G.world.col.inside(p.x, p.y + 1, p.z)) respawn(); } else respawn(); // ancienne sauvegarde dans un immeuble déplacé (rues élargies) : retour au QG
   G.state = 'play'; G.ui.hide(); G.hud.show(true); G.input.start(); document.body.classList.remove('home'); G.rig.first = true;
 };
 G.pause = () => { G.state = 'pause'; G.input.stop(); G.hud.show(false); G.ui.pause(); G.audio.silence(); };
@@ -117,7 +117,6 @@ function loop(now) {
     const con = G.hq.near(h.pos); G.hqPrompt = con ? `E : ${con.label}` : '';
     if (con && I.hit.use) {
       if (con.key === 'save') { G.saveGame(); G.hud.toast('Partie sauvegardée'); G.audio.play('ok'); }
-      else if (con.key === 'upgrades') { G.pause(); G.ui.upgrades(); }
       else G.hud.toast('Maintiens Tab pour choisir un héros');
     }
     if (I.hit.map) G.ui.toggleMap();

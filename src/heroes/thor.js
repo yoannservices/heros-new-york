@@ -6,33 +6,66 @@
    F : Force divine (8 s : yeux et corps chargés d'éclairs, dégâts x2, foudre sans énergie). Cape rouge simulée. */
 import * as THREE from 'three';
 import { Hero } from './Hero.js';
-import { makeBody, mats } from './body.js';
+import { makeBody, mats, paintTex, face } from './body.js';
 import { Cape } from './cape.js';
-import { V, clamp } from '../core/util.js';
+import { V, clamp, glowSprite } from '../core/util.js';
 
-const t1 = V(), t2 = V(), head = V();
+const t1 = V(), t2 = V(), t3 = V(), head = V();
 const SPIN_MAX = 0.9; // s : charge pleine du marteau
+
+// armure : écailles sombres en rangées, coutures (u = 0,5 devant sur le buste)
+const scaleTex = (base, line, s, rep) => paintTex(256, 256, (g, W, H, bump) => {
+  if (!bump) { g.fillStyle = base; g.fillRect(0, 0, W, H); }
+  for (let y = 0, row = 0; y < H + s; y += s * 0.6, row++) for (let x = -s; x < W + s; x += s) {
+    const cx = x + (row % 2 ? s / 2 : 0); g.beginPath(); g.arc(cx, y, s / 2, 0, Math.PI);
+    if (bump) { const gr = g.createLinearGradient(0, y, 0, y + s / 2); gr.addColorStop(0, '#c0c0c0'); gr.addColorStop(1, '#505050'); g.fillStyle = gr; g.fill(); } else { g.strokeStyle = line; g.lineWidth = 1.5; g.stroke(); }
+  }
+}, rep);
+// runes gravées (tête du marteau, brassards)
+const runeTex = (base) => paintTex(256, 128, (g, W, H, bump) => {
+  if (!bump) { g.fillStyle = base; g.fillRect(0, 0, W, H); g.globalAlpha = 0.15; for (let i = 0; i < 300; i++) { g.fillStyle = Math.random() < 0.5 ? '#000' : '#fff'; g.fillRect(Math.random() * W, Math.random() * H, 2, 1); } g.globalAlpha = 1; }
+  g.strokeStyle = bump ? '#303030' : 'rgba(30,34,40,.75)'; g.lineWidth = bump ? 4 : 3; g.lineCap = 'round';
+  g.strokeRect(10, 10, W - 20, H - 20);
+  for (let k = 0; k < 6; k++) { const x = 30 + k * 38, y = H / 2; g.beginPath(); g.moveTo(x, y - 26); g.lineTo(x, y + 26); const t = k % 3; if (t === 0) { g.moveTo(x, y - 26); g.lineTo(x + 14, y - 10); } else if (t === 1) { g.moveTo(x, y); g.lineTo(x + 14, y - 16); g.moveTo(x, y); g.lineTo(x + 14, y + 16); } else { g.moveTo(x - 12, y - 14); g.lineTo(x + 12, y + 14); } g.stroke(); }
+});
+const wrapTex = () => paintTex(64, 256, (g, W, H, bump) => { if (!bump) { g.fillStyle = '#4a3020'; g.fillRect(0, 0, W, H); } g.strokeStyle = bump ? '#262626' : 'rgba(20,10,4,.7)'; g.lineWidth = 3; for (let y = -W; y < H + W; y += 14) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y + 10); g.stroke(); } }, [1, 1]);
+function rounded(w, h, r) { const s = new THREE.Shape(); s.moveTo(-w / 2 + r, -h / 2); s.lineTo(w / 2 - r, -h / 2); s.quadraticCurveTo(w / 2, -h / 2, w / 2, -h / 2 + r); s.lineTo(w / 2, h / 2 - r); s.quadraticCurveTo(w / 2, h / 2, w / 2 - r, h / 2); s.lineTo(-w / 2 + r, h / 2); s.quadraticCurveTo(-w / 2, h / 2, -w / 2, h / 2 - r); s.lineTo(-w / 2, -h / 2 + r); s.quadraticCurveTo(-w / 2, -h / 2, -w / 2 + r, -h / 2); return s; }
 
 export class Thor extends Hero {
   build() {
-    const armor = mats.suit(0x262b36, { r: 0.4, cc: 0.4 }), silver = mats.metal(0xc7ccd4), skin = mats.skin(0xe3b590), hairM = mats.cloth(0xd8b05a, { r: 0.7 });
-    const zone = { torso: armor, head: skin, neck: skin, hips: armor, thigh: armor, shin: armor, foot: mats.cloth(0x1a1c22), shoulder: armor, arm: skin, fore: armor, hand: armor };
+    // tenue (2026-12-15) : écailles d'armure en relief, disques d'argent en relief, brassards et épaulières gravés, cheveux longs, marteau à runes
+    const sc = scaleTex('#1e222a', 'rgba(105,115,130,.3)', 14, [3, 3]), st = scaleTex('#1e222a', 'rgba(105,115,130,.3)', 10, [1, 1]);
+    const armor = mats.suit(0xffffff, { map: sc.map, bump: sc.bump, bumpScale: 1.5, r: 0.5, m: 0.15, cc: 0.3 }), chestM = mats.suit(0xffffff, { map: st.map, bump: st.bump, bumpScale: 1.5, r: 0.5, m: 0.15, cc: 0.3 });
+    const silver = mats.metal(0xc7ccd4), rt = runeTex('#aab0ba'), runeM = mats.metal(0xffffff, { map: rt.map, bump: rt.bump, bumpScale: 2, r: 0.3 });
+    const skin = mats.skin(0xe3b590), hairM = mats.cloth(0xd8b05a, { r: 0.7 }), boot = mats.suit(0x1a1c22, { r: 0.6 });
+    const zone = { torso: chestM, pec: armor, head: skin, jaw: skin, neck: skin, hips: armor, thigh: armor, shin: boot, foot: boot, shoulder: silver, arm: skin, fore: runeM, hand: mats.suit(0x2a2a30, { r: 0.6 }) };
     const r = makeBody((z) => zone[z], { bulk: 1.12 });
-    // cheveux longs et barbe blonds, disques d'argent sur la cuirasse
-    const hair = new THREE.Mesh(new THREE.SphereGeometry(0.115, 16, 10, 0, Math.PI * 2, 0, 1.7), hairM); hair.position.set(0, 0.11, -0.012); hair.scale.set(1, 1.1, 1.08); r.head.add(hair);
-    const back = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.22, 0.05), hairM); back.position.set(0, -0.02, -0.08); r.head.add(back);
-    const beard = new THREE.Mesh(new THREE.SphereGeometry(0.07, 12, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), hairM); beard.position.set(0, 0.06, 0.04); beard.scale.set(1, 0.9, 1.1); r.head.add(beard);
-    for (let i = 0; i < 6; i++) { const d = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.012, 16).rotateX(Math.PI / 2), silver); d.position.set((i % 2 ? 0.06 : -0.06), 0.4 - Math.floor(i / 2) * 0.09, 0.148); r.chest.add(d); }
-    // marteau : manche gainé de cuir, tête en métal ; sur un pivot à la main pour le faire tourner
+    face(r, skin, 0x9a7a3a);
+    // cheveux : calotte, mèches longues sur la nuque et les épaules, barbe
+    const hair = new THREE.Mesh(new THREE.SphereGeometry(0.115, 18, 12, 0, Math.PI * 2, 0, 1.5), hairM); hair.position.set(0, 0.112, -0.012); hair.scale.set(1, 1.08, 1.08); r.head.add(hair);
+    for (let i = 0; i < 9; i++) { const a = Math.PI * (1.052 + i * 0.112), lk = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.008, 0.2, 6), hairM); lk.position.set(Math.cos(a) * 0.092, 0.04, Math.sin(a) * 0.098 - 0.005); lk.rotation.set(-Math.sin(a) * 0.25, 0, Math.cos(a) * 0.25); r.head.add(lk); } /* mèches sur la nuque (a autour de 1,5 pi : arrière, z < 0), pointes écartées vers l'extérieur */
+    const beard = new THREE.Mesh(new THREE.SphereGeometry(0.07, 14, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), hairM); beard.position.set(0, 0.06, 0.045); beard.scale.set(1, 0.95, 1.1); r.head.add(beard);
+    const mous = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.006, 6, 12, Math.PI), hairM); mous.position.set(0, 0.07, 0.1); r.head.add(mous);
+    // disques d'argent en relief (posés sur le buste, pas dedans)
+    for (let i = 0; i < 6; i++) { const row = Math.floor(i / 2), d = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.034, 0.014, 24).rotateX(Math.PI / 2), silver); d.position.set((i % 2 ? 0.06 : -0.06), 0.4 - row * 0.09, [0.16, 0.162, 0.147][row]); d.rotation.x = -0.15; r.chest.add(d); const c = new THREE.Mesh(new THREE.TorusGeometry(0.02, 0.003, 6, 20), silver); c.position.z = 0.009; d.add(c); }
+    // épaulières (attaches de la cape), ceinture
+    for (const s of [-1, 1]) { const p = new THREE.Mesh(new THREE.SphereGeometry(0.09, 16, 10, 0, Math.PI * 2, 0, 1.2), silver); p.scale.set(1.05, 0.7, 1.05); p.position.y = 0.02; r['shoulder' + (s < 0 ? 'L' : 'R')].add(p); const cl = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.012, 20).rotateX(Math.PI / 2), silver); cl.position.set(s * 0.15, 0.45, 0.1); r.chest.add(cl); }
+    const belt = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.018, 8, 32), mats.metal(0x6a6e76, { r: 0.4 })); belt.rotation.x = Math.PI / 2; belt.scale.set(1.3, 0.9, 1.4); belt.position.y = 0.14; r.hips.add(belt);
+    // marteau : manche gainé de cuir en spirale, pommeau, lanière ; tête aux bords arrondis, runes sur les faces ; sur un pivot à la main
     const piv = new THREE.Group(); piv.position.y = -0.12; r.handR.add(piv);
     const ham = new THREE.Group(); piv.add(ham);
-    const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.02, 0.36, 10), mats.cloth(0x4a3020, { r: 0.8 })); handle.position.y = -0.08; ham.add(handle);
-    const hd = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.15, 0.15), mats.metal(0x9aa0aa, { r: 0.35 })); hd.position.y = -0.27; ham.add(hd);
-    for (const s of [-1, 1]) { const f = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.17, 0.17), silver); f.position.set(s * 0.13, -0.27, 0); ham.add(f); }
+    const wt = wrapTex(), handle = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.021, 0.36, 12), mats.suit(0xffffff, { map: wt.map, bump: wt.bump, bumpScale: 2, r: 0.8, cc: 0 })); handle.position.y = -0.08; ham.add(handle);
+    const pom = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.02, 0.04, 12), silver); pom.position.y = 0.11; ham.add(pom);
+    const loop = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.005, 6, 16), mats.cloth(0x3a2616)); loop.position.y = 0.15; ham.add(loop);
+    const hg = new THREE.ExtrudeGeometry(rounded(0.15, 0.15, 0.03), { depth: 0.24, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.01, bevelSegments: 2 }); hg.translate(0, 0, -0.12); hg.rotateY(Math.PI / 2);
+    const hp = hg.attributes.position, huv = hg.attributes.uv; for (let i = 0; i < hp.count; i++) huv.setXY(i, (hp.getX(i) + 0.13) / 0.26, (hp.getY(i) + 0.085) / 0.17); // runes sur les grandes faces
+    const hd = new THREE.Mesh(hg, runeM); hd.position.y = -0.27; ham.add(hd);
+    for (const s of [-1, 1]) { const f = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.13, 0.13), silver); f.position.set(s * 0.137, -0.27, 0); ham.add(f); }
     this.hamPiv = piv; this.ham = ham; this.hamHead = hd;
+    this.hamGlow = glowSprite(0x9fc4ff, 0.9, 0); this.hamGlow.position.y = -0.27; ham.add(this.hamGlow); // halo électrique du marteau
     // yeux : lueur bleue pendant la Force divine
     this.eyeM = new THREE.MeshBasicMaterial({ color: 0xbfe0ff, transparent: true, opacity: 0 });
-    for (const s of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.013, 8, 6), this.eyeM); e.position.set(s * 0.035, 0.125, 0.098); r.head.add(e); }
+    for (const s of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.013, 8, 6), this.eyeM); e.position.set(s * 0.035, 0.127, 0.101); r.head.add(e); }
     return r;
   }
   constructor(G, def) {
@@ -44,7 +77,7 @@ export class Thor extends Hero {
     const c = (t, m) => clamp(1 - t / m, 0, 1);
     return [{ k: 'Clic', name: 'Coup de marteau · maintenu : foudre', ready: this.energy, on: this.channelT > 0.25 }, { k: '1', name: this.thrown ? 'Marteau lancé' : 'Lancer du marteau', ready: this.thrown ? 0 : c(this.cdThrow, 3), on: !!this.thrown }, { k: '2', name: 'Frappe du tonnerre', ready: c(this.cdSlam, 5), on: this.slamming }, { k: '3', name: 'Tempête', ready: c(this.cdStorm, 9), on: this.strikes.length > 0 }, { k: 'F', name: 'Force divine', ready: c(this.cdGod, 25), on: this.godT > 0 }];
   }
-  pw() { return (1 + (this.G.save.heroes.thor?.up.power || 0) * 0.2) * (this.godT > 0 ? 2 : 1); }
+  pw() { return 1 * (this.godT > 0 ? 2 : 1); }
   onEnter() { this.capeObj.show(true); }
   onLeave() { this.capeObj.show(false); this.spinT = 0; this.channelT = 0; this.godT = 0; this.strikes.length = 0; this.catchHammer(); }
   hud() { const sp = this.vel.length(); return { energy: this.energy, energyName: 'FOUDRE', speed: sp, speedLines: clamp((sp - 30) / 90, 0, 0.9), status: this.spinT > 0 ? 'Marteau ' + Math.round(clamp(this.spinT / SPIN_MAX, 0, 1) * 100) + ' %' : this.channelT > 0.25 ? 'Foudre' : this.flying ? (sp > 15 ? 'Vol' : 'Stationnaire') : '', cross: this.G.rig.fp || this.channelT > 0 ? 'dot' : '' }; }
@@ -58,9 +91,9 @@ export class Thor extends Hero {
     if (I.hit.p1 && !this.cdThrow && !this.thrown) this.throwHammer();
     if (I.hit.p2 && !this.cdSlam) this.thunderSlam();
     if (I.hit.p3 && !this.cdStorm) this.storm();
-    if (I.hit.special && !this.cdGod) { this.cdGod = 25; this.godT = 8; G.audio.play('sonic'); G.fx.light(this.pos, 0xa8ccff, 30, 0.5); G.hud.bigText('Force divine'); G.rig.shake(0.6); }
+    if (I.hit.special && !this.cdGod) { this.cdGod = 25; this.godT = 8; this.godPose = 0.9; G.fx.arc(t1.copy(this.pos).add(t2.set(0, 80, 0)), t2.copy(this.pos).setY(this.pos.y + 2.3), [0.8, 0.9, 1], 16, 3, 1.2); G.fx.ring(this.pos, 12, 0.6, [0.7, 0.85, 1]); G.audio.play('sonic'); G.fx.light(this.pos, 0xa8ccff, 30, 0.5); G.hud.bigText('Force divine'); G.rig.shake(0.6); }
     this.godT = Math.max(0, this.godT - dt); this.speedMul = this.godT > 0 ? 1.25 : 1;
-    if (this.channelT > 0.25 && this.godT <= 0) this.energy = Math.max(0, this.energy - dt * 0.16); else this.energy = Math.min(1, this.energy + dt * 0.09 * (1 + (G.save.heroes.thor?.up.energy || 0) * 0.2));
+    if (this.channelT > 0.25 && this.godT <= 0) this.energy = Math.max(0, this.energy - dt * 0.16); else this.energy = Math.min(1, this.energy + dt * 0.09);
     // Espace maintenu au sol (ou en l'air sans voler) : le marteau tourne ; relâché ou charge pleine : envol
     const canSpin = (!this.flying || this.vel.y < -6) && !this.thrown;
     if (I.down.jump && canSpin && (this.spinT > 0 || I.hit.jump)) {
@@ -74,13 +107,15 @@ export class Thor extends Hero {
       if (sp > 120 && !this.boomed) { this.boomed = true; G.audio.play('sonic'); G.fx.ring(t1.copy(this.pos).setY(this.pos.y + 1), 25, 0.6, [0.7, 0.85, 1]); G.rig.shake(0.5); }
       if (sp < 90) this.boomed = false;
       if (this.ground && !I.down.jump && (sp < 12 || I.down.descend)) { this.flying = false; this.onLand(Math.max(14, sp)); }
-      mode = hs > 12 ? 'fly' : 'hover';
+      mode = this.flyMode(hs) ? 'fly' : 'hover';
       G.audio.loop('speed').set(clamp(sp / 160, 0, 0.5), 0.4 + sp / 120);
     } else if (this.slamming) { this.vel.set(this.vel.x * 0.9, -65, this.vel.z * 0.9); this.integrate(dt); mode = 'fly'; if (this.ground) this.slamWave(); }
     else { const hs = this.walk(dt, I, 7.5, 13); this.integrate(dt); mode = this.ground ? (hs > 0.5 ? 'run' : 'idle') : 'air'; }
     if (this.spinT > 0) mode = this.ground ? 'idle' : 'hover';
     // en vol, le marteau tendu devant tire Thor (pose « superman » avec le bras droit)
-    this.animate(dt, { mode, superman: mode === 'fly', flyK: clamp(this.vel.length() / 25, 0.2, 1), aimR: this.channelT > 0 && mode !== 'fly' ? 1 : 0 });
+    this.godPose = Math.max(0, (this.godPose || 0) - dt); // marteau brandi vers le ciel à l'éveil de la Force divine
+    this.animate(dt, { mode, superman: mode === 'fly', flyK: clamp(this.vel.length() / 25, 0.2, 1), aimR: this.channelT > 0 && mode !== 'fly' ? 1 : 0, adj: this.godPose > 0 ? { armR: [-3, 0, 0.15], foreR: [0.15, 0, 0], head: [-0.4, 0, 0], spine: [-0.15, 0, 0] } : null });
+    this.fxHammer(dt, mode);
     this.poseHammer(dt);
     if (this.channelT > 0.25) this.lightning(dt);
     this.updateThrow(dt); this.updateStorm(dt);
@@ -88,6 +123,14 @@ export class Thor extends Hero {
     this.eyeM.opacity = this.godT > 0 ? 1 : 0;
     if (this.godT > 0 && Math.random() < 0.5) { const a = t1.copy(this.pos).add(t2.set((Math.random() - 0.5) * 1.2, 0.3 + Math.random() * 1.6, (Math.random() - 0.5) * 1.2)); G.fx.bolt(a, t2.copy(a).add(V((Math.random() - 0.5) * 1.4, (Math.random() - 0.5) * 1.4, (Math.random() - 0.5) * 1.4)), [0.75, 0.88, 1], 4, 0.3); }
     this.capeObj.update(dt, this.rig.chest, this.vel, this.yaw, this.flying ? 'fly' : 'normal');
+  }
+  // halo du marteau (charge, foudre, Force divine), vent autour du marteau qui tourne, arcs derrière Thor en vol rapide
+  fxHammer(dt, mode) {
+    const G = this.G, live = this.spinT > 0 || this.channelT > 0.25 || this.godT > 0 || this.godPose > 0;
+    this.hamGlow.material.opacity = live ? 0.55 + Math.random() * 0.45 : 0; this.hamGlow.scale.setScalar(live ? 0.7 + Math.random() * 0.6 : 0.9);
+    if (this.spinT > 0) { const h = this.wpos(this.hamHead, t1); for (let i = 0; i < 3; i++) G.fx.smoke.emit(h.x, h.y, h.z, (Math.random() - 0.5) * 2, 0.5, (Math.random() - 0.5) * 2, 0.35, 0.15, 0.6, 0.85, 0.9, 1, 0.35, 0, 1); if (Math.random() < 0.3) G.fx.bolt(h, t2.copy(h).add(t3.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5)), [0.75, 0.88, 1], 3, 0.2); }
+    const sp = this.vel.length();
+    if (mode === 'fly' && sp > 80 && Math.random() < 0.6) { const a = this.wpos(this.rig.footL, t1); G.fx.bolt(a, t2.copy(a).addScaledVector(this.vel, -0.06).add(t3.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5)), [0.75, 0.88, 1], 5, 0.6); }
   }
   // coup de marteau (clic bref) : gros recul, foudre au contact pendant la Force divine
   smash() {
@@ -119,7 +162,8 @@ export class Thor extends Hero {
   slamWave() {
     const G = this.G, p = this.pos, pw = this.pw(); this.slamming = false; this.landT = 0.6; this.rollT = 0;
     G.fx.ring(p, 14, 0.6, [0.7, 0.85, 1]); G.fx.dust(p, 20, 10, 3); G.fx.light(p, 0x9fc4ff, 30, 0.3); G.audio.play('smash'); G.rig.shake(1);
-    for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; G.fx.bolt(t1.copy(p).setY(p.y + 0.3), t2.set(p.x + Math.cos(a) * 9, p.y + 0.3, p.z + Math.sin(a) * 9), [0.75, 0.88, 1], 8, 0.8); }
+    for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; G.fx.arc(t1.copy(p).setY(p.y + 0.3), t2.set(p.x + Math.cos(a) * 9, p.y + 0.3, p.z + Math.sin(a) * 9), [0.75, 0.88, 1], 8, 0.8, 0.5); }
+    G.fx.crack(p, 4.5); G.fx.debris(p, 12, [0.45, 0.43, 0.4], 10, 0.4);
     G.combat.hit(t1.copy(p).setY(p.y + 1), 9, 60 * pw, V(0, 14, 0), this, 'explosion');
     for (const t of G.combat.near(p, 9)) t.stun?.(1.5);
     G.world.react?.(p, 9, 26, this);
@@ -136,7 +180,8 @@ export class Thor extends Hero {
     while (this.strikes.length && this.strikes[0].at <= this.stormT) {
       const s = this.strikes.shift(), p = s.t && !s.t.dead ? s.t.center(V()) : s.p || V().copy(this.pos).add(V((Math.random() - 0.5) * 30, 0, (Math.random() - 0.5) * 30));
       if (!s.t) p.y = G.world.floor(p.x, p.z, p.y + 50);
-      for (let i = 0; i < 3; i++) G.fx.bolt(t1.copy(p).add(t2.set((Math.random() - 0.5) * 6, 80, (Math.random() - 0.5) * 6)), p, [0.8, 0.9, 1], 14, 2.5);
+      G.fx.arc(t1.copy(p).add(t2.set((Math.random() - 0.5) * 6, 80, (Math.random() - 0.5) * 6)), p, [0.8, 0.9, 1], 16, 3, 1.3); G.fx.bolt(t1.copy(p).add(t2.set((Math.random() - 0.5) * 8, 80, (Math.random() - 0.5) * 8)), p, [0.7, 0.85, 1], 14, 2.5);
+      if (!s.t) G.fx.crack(p, 2.5);
       G.fx.explosion(p, 0.5); G.fx.light(p, 0xa8ccff, 26, 0.2); G.audio.play('boom', 0.6);
       G.combat.hit(p, 4, 70 * this.pw(), V(0, 10, 0), this, 'energy'); for (const t of G.combat.near(p, 4)) t.stun?.(1.5);
       G.world.react?.(p, 4, 20);
@@ -164,9 +209,9 @@ export class Thor extends Hero {
   lightning(dt) {
     const G = this.G, pw = this.pw();
     this.root.updateMatrixWorld(true); this.hamHead.getWorldPosition(head);
-    G.fx.bolt(t2.copy(head).add(t1.set((Math.random() - 0.5) * 8, 70, (Math.random() - 0.5) * 8)), head, [0.75, 0.85, 1], 12, 2.5);
+    G.fx.arc(t2.copy(head).add(t1.set((Math.random() - 0.5) * 8, 70, (Math.random() - 0.5) * 8)), head, [0.75, 0.85, 1], 12, 2.5, 0.9);
     const tg = G.combat.pick(G.cam.position, G.cam.getWorldDirection(t1), 160, 0.05), to = tg ? tg.center(V()) : this.aim();
-    for (let i = 0; i < 2; i++) G.fx.bolt(head, to, [0.7, 0.85, 1], 14, 1.6);
+    G.fx.arc(head, to, [0.7, 0.85, 1], 14, 1.6, 0.7); G.fx.bolt(head, to, [0.85, 0.92, 1], 12, 1.2); G.fx.beam(head, to, 0.05, 0xd8e8ff, 0.06, this.pos); // cœur lumineux qui suit Thor
     G.fx.sparks(to, 6, [0.75, 0.9, 1], 9, 0.3, 0.3); if (Math.random() < 0.35) G.fx.light(to, 0x9fc4ff, 18, 0.12);
     G.combat.hit(to, 2.5, 90 * pw * dt, t2.subVectors(to, head).normalize().multiplyScalar(4), this, 'energy');
     G.world.react?.(to, 2.5, 14);

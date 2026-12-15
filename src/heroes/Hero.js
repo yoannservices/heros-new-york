@@ -1,11 +1,11 @@
 /* Base commune des héros : corps physique (cylindre), gravité, sol, murs, eau, déplacement au sol relatif à la caméra,
    santé, énergie, coups au corps à corps, sons et effets communs. Chaque héros étend update() avec ses modes. */
 import * as THREE from 'three';
-import { V, clamp, damp, dampA } from '../core/util.js';
+import { V, clamp, damp, dampA, dampV } from '../core/util.js';
 import { makeBody, pose } from './body.js';
 import { travelAngles } from './movement.js';
 
-const tmp = V(), tmp2 = V(), qYaw = new THREE.Quaternion(), qRoll = new THREE.Quaternion(), X = V(1, 0, 0), Y = V(0, 1, 0);
+const tmp = V(), tmp2 = V(), tA = V(), tB = V(), qYaw = new THREE.Quaternion(), qRoll = new THREE.Quaternion(), X = V(1, 0, 0), Y = V(0, 1, 0);
 export const GRAV = 26;
 
 export class Hero {
@@ -17,10 +17,7 @@ export class Hero {
     this.cd = {}; this.speedMul = 1; this.armor = 0;
     this.rig = this.build(); this.root = this.rig.root; this.root.visible = false; G.scene.add(this.root);
     this.ps = { mode: 'idle', speed: 0, phase: 0 };
-    this.applyUpgrades();
   }
-  // améliorations achetées au QG : santé et mobilité (puissance et énergie sont lues par chaque héros)
-  applyUpgrades() { const u = this.G.save.heroes[this.id]?.up || {}; const k = this.maxHp ? this.hp / this.maxHp : 1; this.maxHp = (this.def.hp ?? 100) * (1 + 0.15 * (u.hp || 0)); this.hp = this.maxHp * k; this.upMove = 1 + 0.1 * (u.move || 0); }
   build() { return makeBody(() => new THREE.MeshStandardMaterial({ color: 0x888888 })); }
   get powers() { return []; } // [{ key: 'p1', name, ready (0-1), on }]
   spawn(p, vel, yaw) { this.pos.copy(p); this.vel.copy(vel || V()); this.yaw = yaw ?? this.yaw; this.root.visible = true; this.resetDyn(); this.onEnter?.(); }
@@ -36,10 +33,12 @@ export class Hero {
   camFwd(out = V()) { const y = this.G.camYaw, p = this.G.camPitch; return out.set(-Math.sin(y) * Math.cos(p), Math.sin(p), -Math.cos(y) * Math.cos(p)); }
   // déplacement au sol (marche, course) ; renvoie la vitesse horizontale
   walk(dt, I, run = 8, sprint = 14, acc = 40) {
-    const w = this.wish(I), top = (I.down.boost ? sprint : run) * this.speedMul * this.upMove;
+    const w = this.wish(I), top = (I.down.boost ? sprint : run) * this.speedMul;
     if (!this.ground) { // en l'air : l'élan est gardé (pas d'amorti), on peut seulement l'infléchir
-      const along = this.vel.x * w.x + this.vel.z * w.z, a = acc * 0.4 * dt;
-      if (w.lengthSq() > 0.01 && along < top) { this.vel.x += w.x * a; this.vel.z += w.z * a; }
+      const a = acc * 0.4 * dt, vh0 = Math.hypot(this.vel.x, this.vel.z);
+      if (I.ay < 0 && vh0 > 1e-3) { const k = Math.max(0, 1 - a * 1.5 / vh0); this.vel.x *= k; this.vel.z *= k; } // S : freine, sans repartir en arrière
+      const wf = this.wish({ ...I, ay: Math.max(0, I.ay) }), along = this.vel.x * wf.x + this.vel.z * wf.z;
+      if (wf.lengthSq() > 0.01 && along < top) { this.vel.x += wf.x * a; this.vel.z += wf.z * a; }
       const hs = Math.hypot(this.vel.x, this.vel.z), k = Math.exp(-(0.08 + hs * 0.003) * dt); this.vel.x *= k; this.vel.z *= k; // traînée de l'air (plus forte très vite)
       if (this.vel.y < -55) this.vel.y = -55; // vitesse limite de chute
       if (hs > 2) this.yaw = dampA(this.yaw, Math.atan2(this.vel.x, this.vel.z), 4, dt);
@@ -50,6 +49,13 @@ export class Hero {
     this.vel.z = damp(this.vel.z, tz, k / Math.max(4, top) * 1.0 + 4, dt);
     if (w.lengthSq() > 0.01) this.yaw = dampA(this.yaw, Math.atan2(w.x, w.z), 14, dt);
     return Math.hypot(this.vel.x, this.vel.z);
+  }
+  // contrôle en l'air : pousse dans la direction voulue ; à l'opposé de la vitesse, freine seulement (pas de marche arrière)
+  // S (I.ay < 0) ne pousse jamais vers l'arrière en l'air : il freine la vitesse horizontale jusqu'à l'arrêt
+  airSteer(I, acc, dt) {
+    const w = this.wish({ ...I, ay: Math.max(0, I.ay) });
+    if (I.ay < 0) { const vh = Math.hypot(this.vel.x, this.vel.z); if (vh > 1e-3) { const k = Math.max(0, 1 - acc * 1.3 * dt / vh); this.vel.x *= k; this.vel.z *= k; } }
+    this.vel.x += w.x * acc * dt; this.vel.z += w.z * acc * dt;
   }
   jump(v = 9) { if (this.ground) { this.vel.y = v; this.ground = false; this.G.audio.play('jump'); return true; } return false; }
   /* intégration avec sous-pas (vitesses très élevées), murs, sol, plafond, eau. Renvoie la vitesse d'impact au sol (0 si pas d'atterrissage). */
@@ -89,18 +95,32 @@ export class Hero {
   }
   /* vol libre (Superman, Doctor Strange) : la vitesse tend vers la direction de la caméra (Z/S, Q/D, Espace monte, X descend) */
   flyStep(dt, I, cruise, boostMax, k = 1.8) {
-    const G = this.G, f = this.camFwd(tmp2), w = tmp.set(0, 0, 0);
-    if (I.ay) w.addScaledVector(f, I.ay);
+    const G = this.G, f = this.camFwd(tmp2), w = tmp.set(0, 0, 0), brake = I.ay < 0;
+    if (I.ay > 0) w.addScaledVector(f, I.ay); // S : freinage seulement (plus de marche arrière en vol)
     if (I.ax) w.x += Math.cos(G.camYaw) * I.ax, w.z -= Math.sin(G.camYaw) * I.ax;
     if (I.down.jump) w.y += 1; if (I.down.descend) w.y -= 1;
     if (w.lengthSq() > 1) w.normalize();
-    const top = (I.down.boost ? boostMax : cruise) * this.speedMul * this.upMove;
-    this.vel.lerp(w.multiplyScalar(top), 1 - Math.exp(-(w.lengthSq() > 0.01 ? k : 1.3) * dt));
+    const top = (I.down.boost ? boostMax : cruise) * this.speedMul, input = w.lengthSq() > 0.01;
+    if (brake) this.steerVel(w.set(0, 0, 0), 0, 2.4, dt); else this.steerVel(w.multiplyScalar(top), input ? k * 1.5 : 0, input ? k : 1.3, dt);
     this.integrate(dt, 0, { noGrav: true });
-    const hs = Math.hypot(this.vel.x, this.vel.z);
-    this.yaw = dampA(this.yaw, hs > 6 ? Math.atan2(this.vel.x, this.vel.z) : G.camYaw + Math.PI, hs > 6 ? 5 : 6, dt);
+    const hs = Math.hypot(this.vel.x, this.vel.z), cr = this.flyMode(hs, 8, 5);
+    this.yaw = dampA(this.yaw, cr ? Math.atan2(this.vel.x, this.vel.z) : G.camYaw + Math.PI, cr ? 5 : 6, dt);
     return hs;
   }
+  /* vitesse vers une cible sans perdre d'élan dans les virages : la direction tourne (kDir), la norme suit à part (kSpd).
+     Un simple lerp de vecteurs coupe la corde du virage et fait chuter la vitesse en tournant. */
+  steerVel(target, kDir, kSpd, dt) {
+    const ts = target.length(), sp = this.vel.length(), ns = damp(sp, ts, kSpd, dt);
+    if (sp < 3 || ts < 0.5) { dampV(this.vel, target, kSpd, dt); return; }
+    const a = tA.copy(this.vel).divideScalar(sp), b = tB.copy(target).divideScalar(ts), ang = a.angleTo(b);
+    if (ang > 1e-4 && kDir > 0) {
+      const ax = tmp.crossVectors(a, b); if (ax.lengthSq() < 1e-8) ax.set(0, 1, 0); // demi-tour exact : on tourne à plat
+      a.applyAxisAngle(ax.normalize(), ang * (1 - Math.exp(-kDir * dt)));
+    }
+    this.vel.copy(a).multiplyScalar(ns);
+  }
+  // vol de croisière ou stationnaire, avec hystérésis (pas de bascule de pose ni de cap à la limite)
+  flyMode(hs, on = 12, off = 8) { this.cruise = this.cruise ? hs > off : hs > on; return this.cruise; }
   // saisir la voiture la plus proche, la porter au-dessus de la tête, la lancer
   grabCar(r = 6) {
     const T = this.G.traffic; let best = null, bd = r;
@@ -152,14 +172,14 @@ export class Hero {
     dyn.accR = damp(dyn.accR, clamp((-ax * cy + az * sy) / 25, -1, 1), 5, dt);
     dyn.accY = damp(dyn.accY, clamp(ay / 25, -1, 1), 5, dt);
     const s = this.ps; s.mode = extra.mode || this.mode; s.speed = hs; s.phase = this.phase; s.vy = this.vel.y; s.punch = this.punchT; s.punchSide = this.punchSide;
-    Object.assign(s, { lean: 0, aimL: 0, aimR: 0, swingK: 0, flyK: 1, superman: false, kick: this.kickT || 0, palm: false, snap: false, bodyRoll: undefined, time: this.t, speed3: this.vel.length() }, dyn, extra);
+    Object.assign(s, { adj: null, lean: 0, aimL: 0, aimR: 0, swingK: 0, flyK: 1, superman: false, kick: this.kickT || 0, palm: false, snap: false, bodyRoll: undefined, time: this.t, speed3: this.vel.length() }, dyn, extra);
     pose(this.rig, s, dt);
     const goal = extra.quat || (movement && ['air', 'fly', 'swing', 'glide'].includes(mode)
       ? qYaw.setFromEuler(new THREE.Euler(-movement.pitch, this.yaw, 0, 'YXZ'))
       : qYaw.setFromAxisAngle(Y, this.yaw));
     if (!this.qs) this.qs = goal.clone();
-    else if (extra.snapQ) this.qs.copy(goal); else this.qs.slerp(goal, 1 - Math.exp(-(extra.orientK ?? 22) * dt));
-    this.root.quaternion.copy(this.qs); this.root.position.copy(this.pos);
+    else if (extra.snapQ) this.qs.copy(goal); else this.qs.slerp(goal, 1 - Math.exp(-(extra.orientK ?? (['air', 'fly', 'swing', 'glide', 'fall'].includes(mode) ? 10 : 22)) * dt)); // en l'air : plus doux
+    this.root.quaternion.copy(this.qs); this.root.position.copy(this.pos); (this.animPos ||= V()).copy(this.pos);
     // rotation en plus autour des hanches, après le lissage : roulade (tour complet) ou figure (extra.postQ)
     let post = null, piv = 0.95;
     if (this.rollT > 0) { post = qRoll.setFromAxisAngle(X, (1 - this.rollT / 0.55) * Math.PI * 2); piv = 0.55; }
@@ -169,6 +189,9 @@ export class Hero {
       tmp.set(0, piv, 0).applyQuaternion(this.qs); tmp2.set(0, piv, 0).applyQuaternion(this.root.quaternion); this.root.position.add(tmp).sub(tmp2);
     }
   }
+  /* position monde d'une articulation ou d'une pièce, à jour même si le héros a bougé depuis animate() (rayons, toiles,
+     propulseurs lancés avant la pose : sinon ils partent de la position de l'image d'avant, très loin à grande vitesse) */
+  wpos(obj, out) { obj.updateWorldMatrix(true, false); out.setFromMatrixPosition(obj.matrixWorld); if (this.animPos) out.add(tmp.subVectors(this.pos, this.animPos)); return out; }
   // tête (vue 1re personne)
   eye(out) { return out.copy(this.pos).setY(this.pos.y + this.h * 0.93); }
   camInfo() { return { dist: 4.2, height: 1.6, fov: 70, shoulder: 0.5 }; }

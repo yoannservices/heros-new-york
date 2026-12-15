@@ -1,8 +1,8 @@
-/* Écrans : titre, pause (sauvegarde n'importe où), améliorations, réglages, commandes, roue des héros (Tab), carte (M).
+/* Écrans : titre, pause (sauvegarde n'importe où), réglages, commandes, roue des héros (Tab), carte (M).
    DA « planche de comics nocturne » sobre : cases encrées (cadre crème sur noir d'encre), récitatifs crème, accent
    jaune rare, couleur propre à chaque héros (voir style.css). */
 import { Q, save as saveQ } from '../../../../assets/quality.js';
-import { save, persist, wipe, heroSave, UPGRADES, buy, lvlXp } from '../core/save.js';
+import { save, persist, wipe, heroSave, lvlXp } from '../core/save.js';
 import { HEROES } from '../heroes/roster.js';
 import { ISLAND, PARK, DOCKS, BRIDGE, FAR, STATUE, HQ, blocks } from '../world/layout.js';
 
@@ -36,7 +36,7 @@ export class UI {
       <div class="panel hero-case">
         <div class="strip"><span>PAUSE</span><h2>La ville attend</h2></div>
         <p class="big">${h.name}</p><p class="sub">${h.def.title} · niveau ${lv}</p>
-        <p class="note">${hs.xp} / ${lvlXp(lv + 1)} XP · ${hs.pts} point${hs.pts > 1 ? 's' : ''} à dépenser</p>
+        <p class="note">${hs.xp} / ${lvlXp(lv + 1)} XP</p>
         <dl class="mini"><div><dt>Réputation</dt><dd>${save.rep}</dd></div><div><dt>Braquages</dt><dd>${save.done.braquage}</dd></div><div><dt>Poursuites</dt><dd>${save.done.poursuite}</dd></div><div><dt>Robots</dt><dd>${save.done.robots}</dd></div></dl>
       </div>
       <div class="panel">
@@ -44,7 +44,6 @@ export class UI {
         <div class="col">
           <button class="go" data-a="resume">Retour au jeu</button>
           <button class="ghost" data-a="save">Sauvegarder</button>
-          <button class="ghost" data-a="upgrades">Améliorations <small>${hs.pts} point${hs.pts > 1 ? 's' : ''}</small></button>
           <button class="ghost" data-a="hq">Téléporter au QG</button>
           <button class="ghost" data-a="settings" data-back="pause">Réglages</button>
           <button class="ghost" data-a="controls" data-back="pause">Commandes</button>
@@ -52,19 +51,6 @@ export class UI {
         </div>
         <p class="note" id="msg"></p>
       </div></div>`);
-  }
-  upgrades() {
-    const rows = HEROES.map((d) => {
-      const hs = heroSave(d.id), lv = hs.lvl || 0, next = lvlXp(lv + 1);
-      const ups = Object.entries(UPGRADES).map(([k, u]) => {
-        const l = hs.up[k], cost = u.cost[l], can = l < u.max && hs.pts >= cost;
-        return `<button class="up ${can ? '' : 'off'}" data-a="buy" data-h="${d.id}" data-k="${k}" title="${u.desc}"><b>${u.name}</b><small>${'■'.repeat(l)}${'□'.repeat(u.max - l)} ${l < u.max ? `· ${cost} pt` : '· max'}</small></button>`;
-      }).join('');
-      return `<section style="--hero:${d.css}"><header><b>${d.name}</b><small>niveau ${lv} · ${hs.xp}/${next} XP · ${hs.pts} pt</small></header><div class="ups">${ups}</div></section>`;
-    }).join('');
-    this.show('pause wide', `<div class="panel wide"><div class="strip"><span>QG</span><h2>Améliorations</h2></div><div class="grid">${rows}</div>
-      <p class="note">Les points se gagnent en montant de niveau : chaque événement réussi rapporte de l'expérience au héros qui l'a résolu.</p>
-      <div class="row"><button class="go" data-a="back" data-back="pause">Retour</button></div></div>`);
   }
   settings(back) {
     const seg = (k, opts, cur) => `<div class="seg">${opts.map(([v, l]) => `<button class="${String(cur) === String(v) ? 'on' : ''}" data-a="q" data-k="${k}" data-v="${v}">${l}</button>`).join('')}</div>`;
@@ -94,8 +80,6 @@ export class UI {
     else if (a === 'continue') G.start(true);
     else if (a === 'resume') G.resume();
     else if (a === 'save') { const ok = G.saveGame(); $('msg').textContent = ok ? 'Partie sauvegardée.' : 'Impossible de sauvegarder (stockage plein ?)'; }
-    else if (a === 'upgrades') this.upgrades();
-    else if (a === 'buy') { if (buy(d.h, d.k)) { G.audio.play('ok'); for (const h of Object.values(G.heroes)) h.applyUpgrades?.(); } this.upgrades(); }
     else if (a === 'hq') { G.respawn(); G.resume(); }
     else if (a === 'settings') this.settings(d.back);
     else if (a === 'controls') this.controls(d.back);

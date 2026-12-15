@@ -67,7 +67,7 @@ export class Events {
       const inf = INFO[e.type], bonus = 0, up = gain(G.hero.id, inf.xp + bonus + (e.boss ? 200 : 0), inf.rep);
       save.done[e.type]++; persist();
       G.hud.bigText({ braquage: 'Braquage déjoué', poursuite: 'Fuyards arrêtés', robots: 'Robots détruits' }[e.type]); G.audio.play('ok');
-      G.hud.toast(`+${inf.xp + bonus} XP pour ${G.hero.name}${up ? ' · niveau supérieur ! (point d’amélioration)' : ''}`, 4);
+      G.hud.toast(`+${inf.xp + bonus} XP pour ${G.hero.name}${up ? ' · niveau supérieur !' : ''}`, 4);
     } else G.hud.toast(`${INFO[e.type].name} : trop tard…`, 3);
   }
   update(dt, wdt) {

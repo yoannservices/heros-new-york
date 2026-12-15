@@ -3,38 +3,82 @@
    vers un point (clic droit bref), toiles qui collent les ennemis, traction, sens d'araignée (ralenti). */
 import * as THREE from 'three';
 import { Hero, GRAV } from './Hero.js';
-import { makeBody, mats } from './body.js';
+import { makeBody, mats, paintTex } from './body.js';
 import { V, clamp, damp, dampA, canvas } from '../core/util.js';
 import { gain } from '../core/save.js';
 
 const n = V(), d = V(), f = V(), tmp = V(), hand = V(), M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), Q2 = new THREE.Quaternion();
 const TRICKS = [{ name: 'Salto avant', axis: V(1, 0, 0), sign: 1, tuck: true }, { name: 'Vrille', axis: V(0, 0, 1), sign: 1, tuck: false }, { name: 'Salto arrière', axis: V(1, 0, 0), sign: -1, tuck: true }, { name: 'Tour complet', axis: V(0, 1, 0), sign: 1, tuck: false }];
 
+/* costume (2026-12-14) : toile en relief (bumpMap) sur le rouge, panneaux bleus sur les flancs du buste bordés de noir,
+   toile du masque qui rayonne depuis le visage. */
+function webLines(g, W, H, col, lw, x0 = 0, x1 = W) {
+  g.strokeStyle = col; g.lineWidth = lw; const sx = W / 12, sy = H / 10;
+  for (let x = 0; x <= W; x += sx) if (x >= x0 - 1 && x <= x1 + 1) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); }
+  for (let y = sy / 2; y < H + sy; y += sy) { g.beginPath(); for (let x = 0; x <= W; x += sx) { if (x < x0 - 1 || x > x1 + 1) continue; x <= x0 + 1 ? g.moveTo(x, y) : g.quadraticCurveTo(x - sx / 2, y + sy * 0.32, x, y); } g.stroke(); }
+}
 function webTex(base, line) {
-  const c = canvas(256, 256), g = c.getContext('2d'); g.fillStyle = base; g.fillRect(0, 0, 256, 256);
-  g.strokeStyle = line; g.lineWidth = 2.2;
-  for (let x = 0; x <= 256; x += 21.3) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, 256); g.stroke(); }
-  for (let y = 10; y < 256; y += 24) { g.beginPath(); for (let x = 0; x <= 256; x += 21.3) { const yy = y + 5 * Math.sin((x / 21.3) * Math.PI); x ? g.quadraticCurveTo(x - 10.6, y + 7, x, y) : g.moveTo(x, y); void yy; } g.stroke(); }
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
+  return paintTex(256, 256, (g, W, H, bump) => { if (!bump) { g.fillStyle = base; g.fillRect(0, 0, W, H); } webLines(g, W, H, bump ? '#e0e0e0' : line, bump ? 3.2 : 2.2); webLines(g, W, H, bump ? '#ffffff' : 'rgba(255,160,160,.25)', 1); });
+}
+function torsoTex() { // u : 0 = dos, 0,5 = devant (buste retourné) ; bleu sur les flancs (u ~ 0,25 et 0,75)
+  return paintTex(512, 256, (g, W, H, bump) => {
+    const red = '#c41e2a', blue = '#1b3f8f';
+    if (!bump) { g.fillStyle = red; g.fillRect(0, 0, W, H); }
+    for (const c of [0.25, 0.75]) {
+      const a = (c - 0.075) * W, b = (c + 0.075) * W;
+      if (!bump) { g.fillStyle = blue; g.fillRect(a, 0, b - a, H); }
+      g.strokeStyle = bump ? '#d8d8d8' : '#120a0c'; g.lineWidth = bump ? 6 : 4; g.beginPath(); g.moveTo(a, 0); g.lineTo(a, H); g.moveTo(b, 0); g.lineTo(b, H); g.stroke();
+    }
+    for (const [x0, x1] of [[0, 0.175], [0.325, 0.675], [0.825, 1]]) webLines(g, W, H, bump ? '#e0e0e0' : '#3a0508', bump ? 3.2 : 2.2, x0 * W, x1 * W);
+  });
+}
+function maskTex() { // sphère : u = 0,25 devant, v = 1 en haut ; toile qui rayonne depuis le visage
+  return paintTex(512, 256, (g, W, H, bump) => {
+    if (!bump) { g.fillStyle = '#c41e2a'; g.fillRect(0, 0, W, H); }
+    const cx = 0.25 * W, cy = 0.5 * H; g.strokeStyle = bump ? '#e6e6e6' : '#3a0508'; g.lineWidth = bump ? 3 : 2;
+    for (const off of [-W, 0, W]) {
+      for (let k = 0; k < 20; k++) { const a = k / 20 * Math.PI * 2; g.beginPath(); g.moveTo(cx + off, cy); g.lineTo(cx + off + Math.cos(a) * W * 0.6, cy + Math.sin(a) * H * 1.1); g.stroke(); }
+      for (let r = 1; r < 9; r++) { g.beginPath(); for (let k = 0; k <= 20; k++) { const a = k / 20 * Math.PI * 2, rr = r * 0.07, sag = k % 1 === 0 ? 1 : 0.9; const x = cx + off + Math.cos(a) * W * rr * sag, y = cy + Math.sin(a) * H * rr * 1.8; k ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke(); }
+    }
+  });
 }
 
 export class SpiderMan extends Hero {
   build() {
-    const wt = webTex('#c41e2a', '#3a0508'), red = mats.suit(0xffffff, { map: wt, r: 0.5, sheen: 0.2, sheenColor: 0xc41e2a }), blue = mats.suit(0x1b3f8f, { r: 0.55 });
-    const zone = { torso: red, head: red, hips: blue, thigh: blue, shin: red, foot: red, shoulder: red, arm: blue, fore: red, hand: red, neck: red };
+    const wt = webTex('#c41e2a', '#3a0508'), tt = torsoTex(), mt = maskTex();
+    const red = mats.suit(0xffffff, { map: wt.map, bump: wt.bump, bumpScale: 2, r: 0.5, sheen: 0.2, sheenColor: 0xc41e2a });
+    const torso = mats.suit(0xffffff, { map: tt.map, bump: tt.bump, bumpScale: 2, r: 0.5, sheen: 0.2, sheenColor: 0xc41e2a });
+    const head = mats.suit(0xffffff, { map: mt.map, bump: mt.bump, bumpScale: 2, r: 0.45, sheen: 0.2, sheenColor: 0xc41e2a });
+    const bt = paintTex(128, 128, (g, W, H, bump) => { if (!bump) { g.fillStyle = '#1b3f8f'; g.fillRect(0, 0, W, H); } g.fillStyle = bump ? '#9a9a9a' : 'rgba(255,255,255,.05)'; for (let y = 0; y < H; y += 8) for (let x = (y / 8) % 2 * 4; x < W; x += 8) g.fillRect(x, y, 3, 3); }, [4, 4]);
+    const blue = mats.suit(0xffffff, { map: bt.map, bump: bt.bump, bumpScale: 0.8, r: 0.55 });
+    const zone = { torso, head, hips: blue, thigh: blue, shin: red, foot: red, shoulder: red, arm: blue, fore: red, hand: red, neck: red };
     const r = makeBody((z) => zone[z] || red, { bulk: 0.96 });
-    // grands yeux blancs cerclés de noir
-    const eyeM = new THREE.MeshPhysicalMaterial({ color: 0xf4f7ff, roughness: 0.15, clearcoat: 1, emissive: 0x99aacc, emissiveIntensity: 0.12 }), rim = new THREE.MeshStandardMaterial({ color: 0x0b0b0e, roughness: 0.4 });
+    // grandes lentilles blanches, cadre noir épais en goutte (forme plus marquée)
+    const eyeM = new THREE.MeshPhysicalMaterial({ color: 0xf4f7ff, roughness: 0.08, clearcoat: 1, emissive: 0x99aacc, emissiveIntensity: 0.15, metalness: 0.1 }), rim = new THREE.MeshStandardMaterial({ color: 0x08080a, roughness: 0.35 });
     for (const s of [-1, 1]) {
-      const e = new THREE.Mesh(new THREE.SphereGeometry(0.034, 14, 10), eyeM); e.scale.set(1.25, 0.8, 0.35); e.position.set(s * 0.038, 0.115, 0.092); e.rotation.set(0, s * 0.35, s * -0.5); r.head.add(e);
-      const o = new THREE.Mesh(new THREE.TorusGeometry(0.034, 0.006, 6, 18), rim); o.scale.set(1.25, 0.8, 1); o.position.copy(e.position); o.position.z += 0.004; o.rotation.copy(e.rotation); r.head.add(o);
+      const sh = new THREE.Shape(); sh.moveTo(0, 0.03); sh.quadraticCurveTo(0.045, 0.028, 0.05, -0.004); sh.quadraticCurveTo(0.03, -0.03, -0.01, -0.024); sh.quadraticCurveTo(-0.03, 0.0, 0, 0.03);
+      const fr = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: 0.006, bevelEnabled: true, bevelThickness: 0.003, bevelSize: 0.004, bevelSegments: 2, curveSegments: 10 }), rim);
+      const le = new THREE.Mesh(new THREE.ShapeGeometry(sh, 10), eyeM); le.scale.setScalar(0.82); le.position.set(0.004, 0.001, 0.011);
+      const g = new THREE.Group(); g.add(fr, le); g.position.set(s * 0.014, 0.126, 0.1); g.scale.set(s * 1.1, 1.1, 1); g.rotation.set(-0.12, s * 0.5, 0); r.head.add(g);
     }
-    // araignée noire sur la poitrine
-    const blk = new THREE.MeshStandardMaterial({ color: 0x0a0a0c, roughness: 0.5 }), sp = new THREE.Group(); sp.position.set(0, 0.33, 0.135); r.chest.add(sp);
-    const bod = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 6), blk); bod.scale.set(1, 1.6, 0.4); sp.add(bod);
-    for (let i = 0; i < 4; i++) for (const s of [-1, 1]) { const l = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.005, 0.004), blk); l.position.set(s * 0.035, 0.022 - i * 0.014, 0); l.rotation.z = s * (0.7 - i * 0.45); sp.add(l); }
-    // lanceurs de toile aux poignets
-    for (const side of ['L', 'R']) { const w = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.034, 0.03, 10), mats.metal(0x9aa0a8)); w.position.y = -0.235; r['fore' + side].add(w); }
+    // araignée noire sur la poitrine (corps en deux parties, 8 pattes coudées), grande araignée rouge dans le dos
+    const blk = new THREE.MeshStandardMaterial({ color: 0x0a0a0c, roughness: 0.4 }), redM = new THREE.MeshStandardMaterial({ color: 0xb01822, roughness: 0.45 });
+    const spider = (parent, z, s, m, back) => {
+      const sp = new THREE.Group(); sp.position.set(0, 0.33, z); sp.scale.setScalar(s); if (back) sp.rotation.y = Math.PI; parent.add(sp);
+      const a = new THREE.Mesh(new THREE.SphereGeometry(0.014, 10, 8), m); a.scale.set(1, 1.2, 0.45); a.position.y = 0.012; sp.add(a);
+      const b = new THREE.Mesh(new THREE.SphereGeometry(0.018, 10, 8), m); b.scale.set(0.9, 1.7, 0.45); b.position.y = -0.022; sp.add(b);
+      for (let i = 0; i < 4; i++) for (const k of [-1, 1]) {
+        const up = i < 2, l1 = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.0045, 0.004), m); l1.position.set(k * 0.024, 0.016 - i * 0.008, 0); l1.rotation.z = k * (up ? 0.6 - i * 0.35 : -0.25 - (i - 2) * 0.35); sp.add(l1);
+        const l2 = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.004, 0.004), m); l2.position.set(k * 0.058, up ? 0.04 - i * 0.012 : -0.012 - (i - 2) * 0.025, 0); l2.rotation.z = k * (up ? 1.2 - i * 0.3 : -1.1 - (i - 2) * 0.3); sp.add(l2);
+      }
+    };
+    spider(r.chest, 0.162, 1.1, blk, false); spider(r.chest, -0.158, 1.8, redM, true); // posées sur le buste (rayon ~0,157 devant)
+    // lanceurs de toile aux poignets (bague, cartouches), semelles noires
+    for (const side of ['L', 'R']) {
+      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.034, 14), mats.metal(0x9aa0a8)); w.position.y = -0.235; r['fore' + side].add(w);
+      const n = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.012, 0.014), mats.metal(0x5a5f66)); n.position.set(0, -0.24, 0.038); r['fore' + side].add(n);
+      const sole = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.012, 0.26), new THREE.MeshStandardMaterial({ color: 0x15151a, roughness: 0.8 })); sole.position.set(0, -0.083, 0.055); r['foot' + side].add(sole);
+    }
     return r;
   }
   constructor(G, def) {
@@ -93,9 +137,9 @@ export class SpiderMan extends Hero {
     if (vr > 0) {
       const sp = this.vel.length(); this.vel.addScaledVector(rn, -vr);
       if (this.vel.lengthSq() < 4) this.vel.copy(this.camFwd(d).setY(0).normalize()).addScaledVector(rn, -this.vel.dot(rn)); // presque à la verticale : élan vers le regard
-      this.vel.setLength(sp * 0.9);
+      this.vel.setLength(sp); // élan gardé en entier (0,9 avant le 2026-12-14 : perte à chaque toile)
     }
-    this.st = 'swing'; this.trickT = 0; this.G.audio.play('web'); this.G.fx.sparks(this.Avis, 6, [1, 1, 1], 3, 0.3, 0.2);
+    this.st = 'swing'; this.trickT = 0; this.redir = 0; this.G.audio.play('web'); this.G.fx.sparks(this.Avis, 6, [1, 1, 1], 3, 0.3, 0.2);
   }
   update(dt, I) {
     const G = this.G; this.t += dt; this.heal(dt);
@@ -129,6 +173,7 @@ export class SpiderMan extends Hero {
     this.webs = this.webs.filter((w) => (w.t -= dt) > 0);
   }
   st_ground(dt, I) {
+    this.redir = 0; // virage du lâcher non fini : ne plie pas le saut suivant
     if (I.hit.descend) { this.st = 'cat'; this.catT = 0; this.vel.set(0, 0, 0); this.G.audio.play('web'); return; } // X maintenu : catapulte
     const hs = this.walk(dt, I, 9, 17, 50);
     if (I.hit.jump) { this.jump(I.down.boost ? 13 : 10.5); this.st = 'air'; this.swingCd = 0.25; }
@@ -139,9 +184,8 @@ export class SpiderMan extends Hero {
     this.animate(dt, { mode: hs > 0.6 ? 'run' : 'idle' });
   }
   st_air(dt, I) {
-    const w = this.wish(I);
-    this.vel.x += w.x * 14 * dt; this.vel.z += w.z * 14 * dt; // contrôle en l'air
-    const hs = Math.hypot(this.vel.x, this.vel.z); if (hs > 55) { this.vel.x *= 55 / hs; this.vel.z *= 55 / hs; }
+    this.airSteer(I, 14, dt); // contrôle en l'air (S freine)
+    const hs = Math.hypot(this.vel.x, this.vel.z); if (hs > 55) { const k = (55 + (hs - 55) * Math.exp(-2 * dt)) / hs; this.vel.x *= k; this.vel.z *= k; } // plafond progressif (coupure nette avant)
     if (hs > 1) this.yaw = dampA(this.yaw, Math.atan2(this.vel.x, this.vel.z), 6, dt);
     const dive = I.down.descend;
     // Espace maintenu en l'air : toile vers l'endroit regardé
@@ -150,6 +194,11 @@ export class SpiderMan extends Hero {
       if (a) this.attach(a, this.manual);
     }
     if (this.st !== 'air') return;
+    if (this.redir) { // changement de trajectoire au lâcher, étalé (pas de virage sec en une image)
+      const step = Math.abs(this.redir) < 0.01 ? this.redir : this.redir * (1 - Math.exp(-10 * dt)), c = Math.cos(step), s = Math.sin(step), vx = this.vel.x;
+      this.vel.x = vx * c + this.vel.z * s; this.vel.z = -vx * s + this.vel.z * c; this.redir -= step; if (Math.abs(this.redir) < 1e-3) this.redir = 0;
+    }
+    this.avoidWalls(dt, true);
     this.integrate(dt, GRAV * (dive ? 1.7 : 1));
     if (this.wall.b && !this.ground && (I.ay > 0 || this.wallHit > 6)) return this.toWall();
     if (this.ground) { this.st = 'ground'; this.trickT = 0; return; }
@@ -210,7 +259,7 @@ export class SpiderMan extends Hero {
   }
   st_swing(dt, I) {
     const G = this.G;
-    if (this.L > this.Lt) this.L = Math.max(this.Lt, this.L - 25 * dt);
+    if (this.L > this.Lt) this.L = Math.max(this.Lt, this.L - Math.min(12, (this.L - this.Lt) * 3 + 2) * dt); // enroulement progressif (25 m/s d'un coup avant)
     // gravité, pilotage latéral, élan au passage bas (le joueur sent l'accélération)
     this.vel.y -= GRAV * dt;
     n.subVectors(this.pos, this.A); const dist = n.length(); n.divideScalar(dist || 1);
@@ -222,6 +271,7 @@ export class SpiderMan extends Hero {
     // aide de trajectoire : en avançant, la vitesse latérale (vers la façade de l'ancre) s'amortit, on file dans l'axe de la caméra
     if (I.ay > 0) { const cf = this.camFwd(f).setY(0).normalize(), along = this.vel.x * cf.x + this.vel.z * cf.z, k = 1 - Math.exp(-3.5 * dt); this.vel.x -= (this.vel.x - cf.x * along) * k; this.vel.z -= (this.vel.z - cf.z * along) * k; }
     const vmax = Math.max(70, Math.sqrt(5 * GRAV * this.L) * 1.1), sp = this.vel.length(); if (sp > vmax) this.vel.multiplyScalar(vmax / sp); // assez haut pour boucler un tour complet
+    this.avoidWalls(dt, false);
     this.integrate(dt, 0, { noGrav: true });
     // contrainte de corde
     n.subVectors(this.pos, this.A); const dd = n.length();
@@ -234,7 +284,7 @@ export class SpiderMan extends Hero {
       this.st = 'air'; this.swingCd = 0.18;
       { // saut d'élan ; avec une direction (Z Q S D), la vitesse s'oriente jusqu'à 60° vers elle (changement de trajectoire)
         const w = this.wish(I);
-        if (w.lengthSq() > 0.01) { const hs = Math.hypot(this.vel.x, this.vel.z), a = Math.atan2(this.vel.x, this.vel.z), want = Math.atan2(w.x, w.z), dA = clamp(Math.atan2(Math.sin(want - a), Math.cos(want - a)), -1.05, 1.05); this.vel.x = Math.sin(a + dA) * hs; this.vel.z = Math.cos(a + dA) * hs; }
+        if (w.lengthSq() > 0.01) { const a = Math.atan2(this.vel.x, this.vel.z), want = Math.atan2(w.x, w.z); this.redir = clamp(Math.atan2(Math.sin(want - a), Math.cos(want - a)), -1.05, 1.05); } // tourné en ~0,3 s dans st_air
         this.vel.y += 6; this.vel.addScaledVector(d.set(this.vel.x, 0, this.vel.z).normalize(), 4);
       }
       G.audio.play('whoosh', 0.8); return;
@@ -248,9 +298,21 @@ export class SpiderMan extends Hero {
     // toile tirée depuis la vraie main droite
     this.root.updateMatrixWorld(true); this.rig.handR.getWorldPosition(hand); G.fx.line(hand, this.Avis, [0.92, 0.94, 1]);
   }
+  /* évitement des façades : si la trajectoire file vers un mur, la vitesse glisse le long de la façade avant le choc (même norme).
+     En l'air, seulement en rasant (de face, il se pose sur le mur comme avant). */
+  avoidWalls(dt, grazeOnly) {
+    const sp = this.vel.length(); if (sp < 10) return;
+    const dir = d.copy(this.vel).divideScalar(sp), look = Math.min(30, sp * 0.45), o = tmp.copy(this.pos).setY(this.pos.y + 1);
+    const h = this.G.world.col.ray(o, dir, look, false); if (!h?.b || Math.abs(h.ny) > 0.5) return;
+    const nx = h.nx, nz = h.nz, into = dir.x * nx + dir.z * nz; if (into > -0.05 || (grazeOnly && into < -0.6)) return;
+    const k = 1 - Math.exp(-10 * (1 - h.t / look) * dt), vn = this.vel.x * nx + this.vel.z * nz;
+    this.vel.x -= nx * vn * k; this.vel.z -= nz * vn * k;
+    if (Math.hypot(this.vel.x, this.vel.z) < 2) { const r = this.G.camYaw; this.vel.x += -nz * Math.sign(Math.cos(r) * -nz + -Math.sin(r) * nx || 1) * 4; this.vel.z += nx * Math.sign(Math.cos(r) * -nz + -Math.sin(r) * nx || 1) * 4; } // de face : on part sur le côté
+    this.vel.setLength(sp);
+  }
   toWall() {
     const w = this.wall; if (!w.b || w.b.tag === 'tree') { this.st = this.ground ? 'ground' : 'air'; return; }
-    this.wn = V(w.x, 0, w.z); this.wb = w.b; this.st = 'wall'; this.wallUp.set(0, 1, 0); this.vel.set(0, Math.max(0, this.vel.y * 0.3), 0); this.G.audio.play('webhit');
+    this.redir = 0; this.wn = V(w.x, 0, w.z); this.wb = w.b; this.st = 'wall'; this.wallUp.set(0, 1, 0); this.vel.set(0, Math.max(0, this.vel.y * 0.3), 0); this.G.audio.play('webhit');
   }
   st_wall(dt, I) {
     const b = this.wb, wn = this.wn, side = tmp.set(-wn.z, 0, wn.x);
@@ -403,10 +465,24 @@ export class SpiderMan extends Hero {
     G.combat.hit(at, 5, 30, V(0, 8, 0), this);
     for (const t of G.combat.near(at, 6)) { if (t.webHit) t.webHit(1, d.subVectors(t.center(f), at).normalize()); else t.web?.(3); }
   }
-  drawMask(g, W, H, s) { // lentilles du masque : bords blancs troubles, cerclage noir
-    g.save(); g.lineWidth = 60 * s; g.strokeStyle = 'rgba(10,10,14,.85)';
-    for (const sx of [-1, 1]) { g.beginPath(); g.ellipse(W / 2 + sx * W * 0.26, H * 0.48, W * 0.36, H * 0.62, sx * -0.35, 0, Math.PI * 2); g.stroke(); }
-    const gr = g.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.max(W, H) * 0.65); gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(1, 'rgba(225,232,245,.35)'); g.fillStyle = gr; g.fillRect(0, 0, W, H);
-    g.restore();
+  /* vue 1re personne (2026-12-15) : tissu du masque sur les bords, deux grandes lentilles en goutte qui se rejoignent au nez,
+     cerclage noir seulement côté extérieur (plus d'ellipses qui se croisent au milieu), voile blanc léger sur les bords des
+     lentilles. Dessiné une fois par taille d'écran sur un canevas à part. */
+  drawMask(g, W, H, s) {
+    if (!this.maskC || this.maskC.width !== W || this.maskC.height !== H) {
+      const c = this.maskC = canvas(W, H), m = c.getContext('2d');
+      const lens = (sx) => { const p = new Path2D(); p.ellipse(W / 2 + sx * W * 0.26, H * 0.5, W * 0.34, H * 0.56, sx * -0.22, 0, Math.PI * 2); return p; };
+      const L = [lens(-1), lens(1)];
+      m.fillStyle = 'rgba(14,6,8,.96)'; m.fillRect(0, 0, W, H); // tissu
+      m.save(); m.globalCompositeOperation = 'destination-out'; m.filter = `blur(${Math.round(10 * s)}px)`; for (const p of L) m.fill(p); m.restore();
+      for (let k = 0; k < 2; k++) { // cerclage : seulement la partie hors de l'autre lentille
+        m.save(); const clip = new Path2D(); clip.rect(0, 0, W, H); clip.addPath(L[1 - k]); m.clip(clip, 'evenodd');
+        m.lineWidth = 18 * s; m.strokeStyle = 'rgba(6,6,8,.9)'; m.stroke(L[k]); m.restore();
+      }
+      m.save(); m.clip(L[0]); const gr = m.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.62); gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(1, 'rgba(225,232,245,.28)'); m.fillStyle = gr; m.fillRect(0, 0, W, H); m.restore();
+      m.save(); m.clip(L[1]); m.fillStyle = gr; m.fillRect(0, 0, W, H); m.restore();
+    }
+    g.drawImage(this.maskC, 0, 0);
   }
+
 }
